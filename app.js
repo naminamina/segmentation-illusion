@@ -509,6 +509,15 @@ function getGripBaseOnHand(hand, tip) {
   return { left, contact, right };
 }
 
+function getGripTip(contact) {
+  const puller = appState.hands.find((hand) => hand.key === appState.grip.pullerKey);
+  if (puller) return puller.pinch;
+  return {
+    x: contact.x + appState.visualDrag.x,
+    y: contact.y + appState.visualDrag.y,
+  };
+}
+
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
@@ -627,12 +636,14 @@ function traceElasticPatch(base, tip, endWidth) {
 }
 
 function drawElasticMaskPull(hand) {
-  const drag = appState.visualDrag;
-  const pullLength = Math.hypot(drag.x, drag.y);
-  if (!appState.grip.active || hand.key !== appState.grip.targetKey || pullLength < 3) return;
+  if (!appState.grip.active || hand.key !== appState.grip.targetKey) return;
 
   const contact = getGripAnchorOnHand(hand);
-  const tip = { x: contact.x + drag.x, y: contact.y + drag.y };
+  const tip = getGripTip(contact);
+  const drag = { x: tip.x - contact.x, y: tip.y - contact.y };
+  const pullLength = Math.hypot(drag.x, drag.y);
+  if (pullLength < 3) return;
+
   const base = getGripBaseOnHand(hand, tip);
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
   const baseWidth = clamp(distance(base.left, base.right) * 0.55, 16, 58);
@@ -806,13 +817,12 @@ function drawHand(hand, color, emphasized) {
 
 function drawGripGuide() {
   const grip = appState.grip;
-  const drag = appState.visualDrag;
-  const pullLength = Math.hypot(drag.x, drag.y);
-  if (pullLength < 1 && !grip.active) return;
-
   const target = appState.hands.find((hand) => hand.key === grip.targetKey);
   const anchor = target ? getGripAnchorOnHand(target) : grip.anchor;
-  const tip = { x: anchor.x + drag.x, y: anchor.y + drag.y };
+  const tip = getGripTip(anchor);
+  const pullLength = distance(anchor, tip);
+  if (pullLength < 1 && !grip.active) return;
+
   overlay.save();
   overlay.lineCap = "round";
   overlay.shadowBlur = 18;
