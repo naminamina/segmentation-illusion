@@ -23,7 +23,7 @@ Repository folder: `segmentation-illusion`
 
 カメラなしで変形を確認する場合は `http://localhost:8080/?demo=1` を開き、中央の手をドラッグします。
 
-画面右上の「骨格 OFF」で手のランドマーク表示を切り替えられます。
+手の骨格は常に表示されます。画面右上の「塗り ON」で、手領域のセグメンテーション風の色塗りを切り替えられます。
 
 ## Git / Codex 作業ルール
 
@@ -52,3 +52,4 @@ Repository folder: `segmentation-illusion`
 - SAM / SlimSAM based hand-mask experiment was attempted on `sam-hand-mask`, but it was too heavy for the browser workflow and was removed from the current `main` working state.
 - Current `main` state is back to the original MediaPipe Hands + WebGL skin-pull interaction without segmentation model loading.
 - 2026-06-25: Created the first `main` baseline commit so VS Code can show real branches. Recreated `sam-hand-mask` as a parked branch from `main`; future experiments should be committed on their branch before switching back to `main`.
+- 2026-06-25: Created `landmark-segmentation-overlay` for a lightweight real-time overlay: MediaPipe hand skeleton is always visible, and the hand region is approximated from landmarks with a blurred cyan fill.

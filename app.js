@@ -5,7 +5,7 @@ const overlayCanvas = document.querySelector("#overlay");
 const overlay = overlayCanvas.getContext("2d");
 const message = document.querySelector("#message");
 const stateDot = document.querySelector("#stateDot");
-const debugButton = document.querySelector("#debugButton");
+const maskButton = document.querySelector("#maskButton");
 const demoButton = document.querySelector("#demoButton");
 const trackingValue = document.querySelector("#trackingValue");
 const modelValue = document.querySelector("#modelValue");
@@ -48,7 +48,7 @@ const handConnections = [
 
 const appState = {
   hands: [],
-  debug: false,
+  maskEnabled: true,
   sourceReady: false,
   demoTextureUploaded: false,
   visualDrag: { x: 0, y: 0 },
@@ -407,6 +407,18 @@ function getBounds(points) {
   };
 }
 
+function expandPolygon(points, center, amount) {
+  return points.map((point) => {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
+    return {
+      x: point.x + (dx / length) * amount,
+      y: point.y + (dy / length) * amount,
+    };
+  });
+}
+
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
@@ -433,6 +445,68 @@ function describeHand(landmarks, handedness, index) {
     pinchRatio,
     pinching,
   };
+}
+
+function drawMaskShape(hand, alpha, blur = 0) {
+  const expandedHull = expandPolygon(
+    hand.hull,
+    hand.bounds.center,
+    clamp(hand.palmScale * 0.14, 12, 34),
+  );
+  const palmWidth = distance(hand.points[5], hand.points[17]);
+  const fingerWidth = clamp(hand.palmScale * 0.19, 17, 44);
+  const jointRadius = fingerWidth * 0.52;
+
+  overlay.save();
+  overlay.globalAlpha = alpha;
+  overlay.filter = blur ? `blur(${blur}px)` : "none";
+  overlay.fillStyle = "#19e6ff";
+  overlay.strokeStyle = "#19e6ff";
+  overlay.lineCap = "round";
+  overlay.lineJoin = "round";
+
+  overlay.beginPath();
+  expandedHull.forEach((point, index) => {
+    if (index === 0) overlay.moveTo(point.x, point.y);
+    else overlay.lineTo(point.x, point.y);
+  });
+  overlay.closePath();
+  overlay.fill();
+
+  overlay.lineWidth = Math.max(fingerWidth, palmWidth * 0.24);
+  for (const [start, end] of handConnections) {
+    overlay.beginPath();
+    overlay.moveTo(hand.points[start].x, hand.points[start].y);
+    overlay.lineTo(hand.points[end].x, hand.points[end].y);
+    overlay.stroke();
+  }
+
+  for (const point of hand.points) {
+    overlay.beginPath();
+    overlay.arc(point.x, point.y, jointRadius, 0, Math.PI * 2);
+    overlay.fill();
+  }
+  overlay.restore();
+}
+
+function drawHandMask(hand, emphasized) {
+  if (!appState.maskEnabled) return;
+  drawMaskShape(hand, emphasized ? 0.28 : 0.2, 7);
+  drawMaskShape(hand, emphasized ? 0.5 : 0.42, 0);
+
+  overlay.save();
+  overlay.globalAlpha = emphasized ? 0.32 : 0.22;
+  overlay.setLineDash([8, 7]);
+  overlay.lineWidth = 1.5;
+  overlay.strokeStyle = "#dfffea";
+  overlay.beginPath();
+  hand.hull.forEach((point, index) => {
+    if (index === 0) overlay.moveTo(point.x, point.y);
+    else overlay.lineTo(point.x, point.y);
+  });
+  overlay.closePath();
+  overlay.stroke();
+  overlay.restore();
 }
 
 function updateMaskFromHand(hand) {
@@ -511,35 +585,33 @@ function drawHand(hand, color, emphasized) {
   overlay.lineCap = "round";
   overlay.lineJoin = "round";
 
-  if (appState.debug) {
-    overlay.lineWidth = emphasized ? 3 : 2;
-    overlay.strokeStyle = color;
-    for (const [start, end] of handConnections) {
-      overlay.beginPath();
-      overlay.moveTo(hand.points[start].x, hand.points[start].y);
-      overlay.lineTo(hand.points[end].x, hand.points[end].y);
-      overlay.stroke();
-    }
+  overlay.lineWidth = emphasized ? 3 : 2;
+  overlay.strokeStyle = color;
+  for (const [start, end] of handConnections) {
+    overlay.beginPath();
+    overlay.moveTo(hand.points[start].x, hand.points[start].y);
+    overlay.lineTo(hand.points[end].x, hand.points[end].y);
+    overlay.stroke();
+  }
 
-    for (const point of hand.points) {
-      overlay.beginPath();
-      overlay.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-      overlay.fillStyle = color;
-      overlay.fill();
-    }
+  for (const point of hand.points) {
+    overlay.beginPath();
+    overlay.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
+    overlay.fillStyle = color;
+    overlay.fill();
+  }
 
-    if (emphasized) {
-      overlay.setLineDash([7, 7]);
-      overlay.lineWidth = 1.5;
-      overlay.strokeStyle = "rgba(186, 255, 215, 0.72)";
-      overlay.beginPath();
-      hand.hull.forEach((point, index) => {
-        if (index === 0) overlay.moveTo(point.x, point.y);
-        else overlay.lineTo(point.x, point.y);
-      });
-      overlay.closePath();
-      overlay.stroke();
-    }
+  if (emphasized) {
+    overlay.setLineDash([7, 7]);
+    overlay.lineWidth = 1.5;
+    overlay.strokeStyle = "rgba(186, 255, 215, 0.72)";
+    overlay.beginPath();
+    hand.hull.forEach((point, index) => {
+      if (index === 0) overlay.moveTo(point.x, point.y);
+      else overlay.lineTo(point.x, point.y);
+    });
+    overlay.closePath();
+    overlay.stroke();
   }
 
   if (hand.pinching || emphasized) {
@@ -594,6 +666,10 @@ function drawOverlay() {
   overlay.clearRect(0, 0, width, height);
 
   for (const hand of appState.hands) {
+    drawHandMask(hand, hand.key === appState.grip.targetKey);
+  }
+
+  for (const hand of appState.hands) {
     const isPuller = hand.key === appState.grip.pullerKey;
     const isTarget = hand.key === appState.grip.targetKey;
     const color = isPuller ? "#ff8fbd" : isTarget ? "#9de9ff" : "rgba(230, 255, 240, 0.68)";
@@ -606,7 +682,7 @@ function updateInterface() {
   const pullLength = Math.hypot(appState.visualDrag.x, appState.visualDrag.y);
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
   trackingValue.textContent = demoMode ? "DEMO" : `${appState.hands.length} HANDS`;
-  modelValue.textContent = handModel.label;
+  modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
   accountValue.textContent = accountName.toUpperCase();
   gripValue.textContent = appState.grip.active ? "LOCKED" : "OPEN";
   pullValue.textContent = `${String(Math.round(pullLength)).padStart(3, "0")} PX`;
@@ -621,11 +697,11 @@ function updateInterface() {
       ? "そのままドラッグして皮膚を伸ばします"
       : "中央の手をドラッグして変形を試せます";
   } else if (appState.hands.length < 2) {
-    message.textContent = "両手が画面に入るようにしてください";
+    message.textContent = "手の骨格と推定領域を表示しています。両手が画面に入るようにしてください";
   } else if (appState.grip.active) {
     message.textContent = "つまんだ指を動かすと皮膚が伸びます。指を離すと戻ります";
   } else {
-    message.textContent = "親指と人差し指でもう片方の手の皮膚をつまんでください";
+    message.textContent = "手の推定領域を塗りながら、もう片方の手の皮膚をつまんでください";
   }
 }
 
@@ -787,10 +863,10 @@ async function startCamera() {
   await camera.start();
 }
 
-debugButton.addEventListener("click", () => {
-  appState.debug = !appState.debug;
-  debugButton.classList.toggle("is-active", appState.debug);
-  debugButton.textContent = appState.debug ? "骨格 ON" : "骨格 OFF";
+maskButton.addEventListener("click", () => {
+  appState.maskEnabled = !appState.maskEnabled;
+  maskButton.classList.toggle("is-active", appState.maskEnabled);
+  maskButton.textContent = appState.maskEnabled ? "塗り ON" : "塗り OFF";
 });
 
 demoButton.addEventListener("click", () => {
