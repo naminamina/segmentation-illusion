@@ -107,7 +107,7 @@ button {
 }
 
 .brand {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 13px;
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.5);
@@ -163,15 +163,21 @@ button {
 }
 
 .meter {
-  top: 104px;
+  top: 24px;
   left: 26px;
-  width: 208px;
-  border: 1px solid rgba(225, 255, 239, 0.16);
-  border-radius: 13px;
-  background: rgba(8, 12, 13, 0.55);
-  padding: 14px 15px 13px;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(18px);
+  width: auto;
+  min-width: 126px;
+  border: 1px solid rgba(186, 255, 215, 0.28);
+  border-radius: 999px;
+  background: rgba(8, 12, 13, 0.36);
+  padding: 8px 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(10px);
+}
+
+.meter__row:not(.meter__row--large),
+.meter__bar {
+  display: none;
 }
 
 .meter__row {
@@ -183,9 +189,9 @@ button {
 }
 
 .meter__row--large {
-  margin: 12px 0 0;
-  padding-top: 11px;
-  border-top: 1px solid rgba(225, 255, 239, 0.1);
+  margin: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .meter__label {
@@ -205,7 +211,7 @@ button {
 
 .meter__row--large .meter__value {
   color: #baffd7;
-  font-size: 18px;
+  font-size: 16px;
   letter-spacing: -0.03em;
 }
 
@@ -311,6 +317,27 @@ button {
   box-shadow: 0 0 14px rgba(255, 95, 168, 0.88);
 }
 
+.stage.is-looking-for-hands .guide {
+  right: auto;
+  bottom: 30px;
+  left: 50%;
+  min-width: min(360px, calc(100% - 48px));
+  justify-content: center;
+  transform: translateX(-50%);
+}
+
+.stage.is-looking-for-hands .guide p {
+  color: #f5f1e8;
+  font-size: clamp(18px, 3vw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.stage.is-looking-for-hands .guide__dot {
+  width: 9px;
+  height: 9px;
+}
+
 @media (max-width: 720px) {
   .app {
     padding: 0;
@@ -339,9 +366,9 @@ button {
   }
 
   .meter {
-    top: 76px;
+    top: 16px;
     left: 16px;
-    width: 180px;
+    min-width: 116px;
   }
 
   .guide {

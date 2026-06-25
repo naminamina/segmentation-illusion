@@ -881,13 +881,16 @@ function updateInterface() {
 
   stateDot.classList.toggle("is-ready", !appState.grip.active && (demoMode || appState.hands.length >= 2));
   stateDot.classList.toggle("is-grabbed", appState.grip.active);
+  stage.classList.toggle("is-looking-for-hands", !demoMode && appState.hands.length === 0);
 
   if (demoMode) {
     message.textContent = appState.grip.active
       ? "そのままドラッグして皮膚を伸ばします"
       : "中央の手をドラッグして変形を試せます";
+  } else if (appState.hands.length === 0) {
+    message.textContent = "手をかざしてみよう";
   } else if (appState.hands.length < 2) {
-    message.textContent = "手の骨格と推定領域を表示しています。両手が画面に入るようにしてください";
+    message.textContent = "もう片方の手も画面に入れてください";
   } else if (appState.grip.active) {
     message.textContent = "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
   } else {
