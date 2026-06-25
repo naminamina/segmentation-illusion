@@ -29,7 +29,7 @@ Repository folder: `segmentation-illusion`
 
 カメラなしで変形を確認する場合は `http://localhost:8080/?demo=1` を開き、中央の手をドラッグします。
 
-画面右上の「骨格 OFF」で手のランドマーク表示を切り替えられます。
+手の骨格は常に表示されます。画面右上の「塗り ON」で、手領域のセグメンテーション風の色塗りを切り替えられます。
 
 ## Git / Codex 作業ルール
 
@@ -55,14 +55,15 @@ Repository folder: `segmentation-illusion`
 
 | Branch | Commit | 内容 | 状態 |
 | --- | --- | --- | --- |
-| `main` | `fa44ca0` | 基準状態。MediaPipe Hands + WebGL の皮膚引っ張り表現。重いセグメンテーションモデルは読み込まない。 | 基準 |
+| `main` | `current` | 本線。最新の採用版を置く。重いセグメンテーションモデルは読み込まず、MediaPipe Hands とランドマーク幾何で動かす。 | 本線 |
 | `sam-hand-mask` | `fa44ca0` | SAM / SlimSAM 系の手マスク案を試すために作ったブランチ。ブラウザ用途には重すぎたため現在は駐車。 | 駐車 |
 | `landmark-segmentation-overlay` | `9a28ef2` | MediaPipe の手ランドマークから手領域を近似し、骨格を常時表示しつつシアンのセグメンテーション風塗りを重ねる。後半で局所的なゴム状パッチに変更。 | 実験 |
 | `performance-lighten-overlay` | `5d911c5` | `landmark-segmentation-overlay` を軽量化。Canvas blur 削除、`modelComplexity: 0`、カメラ 960x540、関節点描画を削減。 | 良好 |
 | `elastic-anchor-overlay` | `8693fe4` | 伸びる膜の根元をターゲット手の最近傍ランドマークに埋め込み、手の動きに追従するよう調整。 | 実験 |
 | `landmark-root-triangle-overlay` | `34ff4bd` | 伸びる根元を、ターゲット手のランドマーク2点 + つまんでいる接地点の3点で作る。 | 実験 |
 | `align-pinch-tip-overlay` | `6a83b25` | 伸ばす膜の先端とピンクのガイド点を現在のつまみ手の `pinch` 座標に合わせる。左上HUDは `STRETCH` だけに整理し、手が未検出のときは「手をかざしてみよう」を表示。 | 実験 |
-| `stretch-tuning-sliders` | `1bec4c8` | `align-pinch-tip-overlay` から派生。右上に `伸び`、`張り`、`太さ` のリアルタイムスライダーを追加し、色膜の長さ・ベジェ曲線・幅を調整可能にした。 | 最新実験 |
+| `stretch-tuning-sliders` | `1bec4c8` | `align-pinch-tip-overlay` から派生。右上に `伸び`、`張り`、`太さ` のリアルタイムスライダーを追加し、色膜の長さ・ベジェ曲線・幅を調整可能にした。 | 実験 |
+| `multiplayer-hand-pairs` | `15391d7` | `stretch-tuning-sliders` から派生。最大4手を検出し、複数のつまみペアが同時に別々の色膜を伸ばせるようにした。 | mainへ採用 |
 
 ブランチの流れ:
 
@@ -74,6 +75,7 @@ main
         -> landmark-root-triangle-overlay
           -> align-pinch-tip-overlay
             -> stretch-tuning-sliders
+              -> multiplayer-hand-pairs
 ```
 
 ## 実装メモ
@@ -236,3 +238,14 @@ drawGripGuide();
 - 2026-06-25: Updated the `align-pinch-tip-overlay` branch entry after simplifying the HUD to stretch-only and adding the no-hand prompt.
 - 2026-06-25: Added `stretch-tuning-sliders` to the branch map after committing realtime controls for stretch length, membrane tension, and membrane width.
 - 2026-06-25: Added implementation notes for the stretch calculation and landmark-based hand-region fill, including concrete code snippets from `stretch-tuning-sliders`.
+- 2026-06-25: Created `landmark-segmentation-overlay` for a lightweight real-time overlay: MediaPipe hand skeleton is always visible, and the hand region is approximated from landmarks with a blurred cyan fill.
+- 2026-06-25: Updated the overlay experiment so the camera image no longer stretches; only the cyan segmentation-like hand fill stretches outward while pulling.
+- 2026-06-25: Reworked the pull effect from repeated full-hand mask trails into a localized elastic patch from the pinch contact point, reducing draw work and making the color behave more like rubber.
+- 2026-06-25: Created `performance-lighten-overlay` to reduce runtime cost: disabled canvas blur, switched MediaPipe Hands to FAST (`modelComplexity: 0`), lowered camera input to 960x540, and reduced joint-dot drawing to wrist and fingertips.
+- 2026-06-25: Created `elastic-anchor-overlay` so the stretched color membrane stays embedded in the detected hand region: the base is attached to the nearest target-hand landmark and the two root corners are inset into the hand.
+- 2026-06-25: Created `landmark-root-triangle-overlay` so the stretch root is explicitly formed from two target-hand landmarks plus the pinch contact point.
+- 2026-06-25: Created `align-pinch-tip-overlay` so the stretched membrane tip and pink pull guide use the live pinching hand position instead of a delayed virtual tip.
+- 2026-06-25: Simplified the `align-pinch-tip-overlay` HUD: only the stretch value remains in the upper-left overlay, and the no-hand state now shows a larger "手をかざしてみよう" prompt.
+- 2026-06-25: Created `stretch-tuning-sliders` to expose three realtime controls for the elastic overlay: stretch length, membrane tension, and membrane width.
+- 2026-06-25: Created `multiplayer-hand-pairs` from `stretch-tuning-sliders`: MediaPipe now tracks up to four hands, hand keys include the detection index to avoid left/right collisions, and multiple pinch pairs can stretch separate color membranes at the same time.
+- 2026-06-25: Promoted `multiplayer-hand-pairs` into `main`.

@@ -5,7 +5,7 @@ const overlayCanvas = document.querySelector("#overlay");
 const overlay = overlayCanvas.getContext("2d");
 const message = document.querySelector("#message");
 const stateDot = document.querySelector("#stateDot");
-const debugButton = document.querySelector("#debugButton");
+const maskButton = document.querySelector("#maskButton");
 const demoButton = document.querySelector("#demoButton");
 const trackingValue = document.querySelector("#trackingValue");
 const modelValue = document.querySelector("#modelValue");
@@ -14,12 +14,18 @@ const gripValue = document.querySelector("#gripValue");
 const pullValue = document.querySelector("#pullValue");
 const pullBar = document.querySelector("#pullBar");
 const stretchValue = document.querySelector("#stretchValue");
+const stretchGainInput = document.querySelector("#stretchGain");
+const tensionGainInput = document.querySelector("#tensionGain");
+const widthGainInput = document.querySelector("#widthGain");
+const stretchGainValue = document.querySelector("#stretchGainValue");
+const tensionGainValue = document.querySelector("#tensionGainValue");
+const widthGainValue = document.querySelector("#widthGainValue");
 
 const query = new URLSearchParams(window.location.search);
 const demoMode = query.get("demo") === "1";
 const handModel = {
-  label: "HIGH",
-  complexity: 1,
+  label: "FAST",
+  complexity: 0,
 };
 const accountName = getAccountName();
 const handConnections = [
@@ -45,26 +51,48 @@ const handConnections = [
   [19, 20],
   [0, 17],
 ];
+const handMaskStyle = {
+  fill: "#19e6ff",
+  edge: "#dfffea",
+  baseAlpha: 0.32,
+  targetAlpha: 0.4,
+  glowAlpha: 0,
+  glowBlur: 0,
+};
+const skeletonJointIndices = [0, 4, 8, 12, 16, 20];
 
 const appState = {
   hands: [],
-  debug: false,
+  maskEnabled: true,
   sourceReady: false,
   demoTextureUploaded: false,
   visualDrag: { x: 0, y: 0 },
+  tuning: {
+    stretchGain: 1,
+    tensionGain: 1,
+    widthGain: 1,
+  },
   lastTime: performance.now(),
-  grip: {
+  grip: createGrip(),
+  grips: [],
+};
+
+function createGrip() {
+  return {
     active: false,
     pullerKey: null,
     targetKey: null,
     anchor: { x: 0, y: 0 },
+    attachIndex: 9,
+    baseIndices: [5, 9],
+    attachOffset: { x: 0, y: 0 },
     startPinch: { x: 0, y: 0 },
     rawDrag: { x: 0, y: 0 },
     maskCenter: { x: 0, y: 0 },
     maskRadius: { x: 160, y: 160 },
     effectRadius: 150,
-  },
-};
+  };
+}
 
 const pinchMemory = new Map();
 const demoCanvas = document.createElement("canvas");
@@ -307,7 +335,7 @@ function createWarpRenderer(canvas) {
       const maskRadius = state.grip.maskRadius;
       gl.uniform2f(locations.resolution, width, height);
       gl.uniform2f(locations.anchor, anchor.x / width, anchor.y / height);
-      gl.uniform2f(locations.drag, state.visualDrag.x / width, state.visualDrag.y / height);
+      gl.uniform2f(locations.drag, 0, 0);
       gl.uniform2f(locations.maskCenter, maskCenter.x / width, maskCenter.y / height);
       gl.uniform2f(
         locations.maskRadius,
@@ -315,7 +343,7 @@ function createWarpRenderer(canvas) {
         Math.max(1, maskRadius.y) / height,
       );
       gl.uniform1f(locations.radius, state.grip.effectRadius);
-      gl.uniform1f(locations.strength, 1.0);
+      gl.uniform1f(locations.strength, 0.0);
       gl.uniform1i(locations.image, 0);
       gl.uniform1f(locations.hasImage, source ? 1 : 0);
 
@@ -407,10 +435,114 @@ function getBounds(points) {
   };
 }
 
+function expandPolygon(points, center, amount) {
+  return points.map((point) => {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
+    return {
+      x: point.x + (dx / length) * amount,
+      y: point.y + (dy / length) * amount,
+    };
+  });
+}
+
+function getVector(from, to) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy) || 1;
+  return {
+    x: dx,
+    y: dy,
+    length,
+    unit: { x: dx / length, y: dy / length },
+    normal: { x: -dy / length, y: dx / length },
+  };
+}
+
+function getNearestPointIndex(point, points) {
+  let bestIndex = 0;
+  let bestDistance = Infinity;
+  points.forEach((candidate, index) => {
+    const currentDistance = distance(point, candidate);
+    if (currentDistance < bestDistance) {
+      bestIndex = index;
+      bestDistance = currentDistance;
+    }
+  });
+  return bestIndex;
+}
+
+function getNearestPointPair(point, points, minimumDistance) {
+  const sorted = points
+    .map((candidate, index) => ({
+      index,
+      distance: distance(point, candidate),
+    }))
+    .sort((a, b) => a.distance - b.distance);
+  const first = sorted[0]?.index ?? 0;
+  const second =
+    sorted.find((candidate) => distance(points[first], points[candidate.index]) >= minimumDistance)
+      ?.index ??
+    sorted[1]?.index ??
+    first;
+  return [first, second];
+}
+
+function attachGripToTarget(point, target, grip = appState.grip) {
+  const attachIndex = getNearestPointIndex(point, target.points);
+  const attachPoint = target.points[attachIndex];
+  const baseIndices = getNearestPointPair(point, target.points, Math.max(12, target.palmScale * 0.16));
+  grip.attachIndex = attachIndex;
+  grip.baseIndices = baseIndices;
+  grip.attachOffset = {
+    x: point.x - attachPoint.x,
+    y: point.y - attachPoint.y,
+  };
+  grip.anchor = point;
+}
+
+function getGripAnchorOnHand(hand, grip = appState.grip) {
+  const attachPoint = hand.points[grip.attachIndex] || hand.bounds.center;
+  const offsetLimit = Math.max(8, hand.palmScale * 0.14);
+  const offsetLength = Math.hypot(grip.attachOffset.x, grip.attachOffset.y);
+  const offsetScale = offsetLength > offsetLimit ? offsetLimit / offsetLength : 1;
+  return {
+    x: attachPoint.x + grip.attachOffset.x * offsetScale,
+    y: attachPoint.y + grip.attachOffset.y * offsetScale,
+  };
+}
+
+function getGripBaseOnHand(hand, tip, grip = appState.grip) {
+  const contact = getGripAnchorOnHand(hand, grip);
+  const vector = getVector(contact, tip);
+  const basePoints = grip.baseIndices.map((index) => hand.points[index] || contact);
+  const [a, b] = basePoints;
+  const aSide = (a.x - contact.x) * vector.normal.x + (a.y - contact.y) * vector.normal.y;
+  const bSide = (b.x - contact.x) * vector.normal.x + (b.y - contact.y) * vector.normal.y;
+  const left = aSide >= bSide ? a : b;
+  const right = aSide >= bSide ? b : a;
+  return { left, contact, right };
+}
+
+function getGripTip(contact, grip = appState.grip) {
+  const puller = appState.hands.find((hand) => hand.key === grip.pullerKey);
+  if (puller) {
+    return {
+      x: contact.x + (puller.pinch.x - contact.x) * appState.tuning.stretchGain,
+      y: contact.y + (puller.pinch.y - contact.y) * appState.tuning.stretchGain,
+    };
+  }
+  return {
+    x: contact.x + appState.visualDrag.x * appState.tuning.stretchGain,
+    y: contact.y + appState.visualDrag.y * appState.tuning.stretchGain,
+  };
+}
+
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
-  const key = label;
+  const key = `${label}-${index}`;
   const palmScale = Math.max(distance(points[5], points[17]), distance(points[0], points[9]));
   const pinchDistance = distance(points[4], points[8]);
   const pinchRatio = pinchDistance / Math.max(1, palmScale);
@@ -435,66 +567,254 @@ function describeHand(landmarks, handedness, index) {
   };
 }
 
-function updateMaskFromHand(hand) {
+function drawEstimatedHandFill(hand, alpha, blur = 0) {
+  const expandedHull = expandPolygon(
+    hand.hull,
+    hand.bounds.center,
+    clamp(hand.palmScale * 0.14, 12, 34),
+  );
+  const palmWidth = distance(hand.points[5], hand.points[17]);
+  const fingerWidth = clamp(hand.palmScale * 0.19, 17, 44);
+  const jointRadius = fingerWidth * 0.42;
+
+  overlay.save();
+  overlay.globalAlpha = alpha;
+  void blur;
+  overlay.fillStyle = handMaskStyle.fill;
+  overlay.strokeStyle = handMaskStyle.fill;
+  overlay.lineCap = "round";
+  overlay.lineJoin = "round";
+
+  overlay.beginPath();
+  expandedHull.forEach((point, index) => {
+    if (index === 0) overlay.moveTo(point.x, point.y);
+    else overlay.lineTo(point.x, point.y);
+  });
+  overlay.closePath();
+  overlay.fill();
+
+  overlay.lineWidth = Math.max(fingerWidth, palmWidth * 0.24);
+  for (const [start, end] of handConnections) {
+    overlay.beginPath();
+    overlay.moveTo(hand.points[start].x, hand.points[start].y);
+    overlay.lineTo(hand.points[end].x, hand.points[end].y);
+    overlay.stroke();
+  }
+
+  for (const pointIndex of skeletonJointIndices) {
+    const point = hand.points[pointIndex];
+    overlay.beginPath();
+    overlay.arc(point.x, point.y, jointRadius, 0, Math.PI * 2);
+    overlay.fill();
+  }
+  overlay.restore();
+}
+
+function traceElasticPatch(base, tip, endWidth, tension) {
+  const origin = base.contact;
+  const vector = getVector(origin, tip);
+  const { unit, normal, length } = vector;
+  const startLeft = base.left;
+  const startRight = base.right;
+  const startWidth = Math.max(10, distance(startLeft, startRight) * 0.5);
+  const endLeft = {
+    x: tip.x + normal.x * endWidth,
+    y: tip.y + normal.y * endWidth,
+  };
+  const endRight = {
+    x: tip.x - normal.x * endWidth,
+    y: tip.y - normal.y * endWidth,
+  };
+  const controlLength = Math.max(24, length * (0.28 + tension * 0.14));
+  const rootPull = 0.16 + tension * 0.08;
+  const tipPull = 0.54 + tension * 0.16;
+
+  overlay.beginPath();
+  overlay.moveTo(startLeft.x, startLeft.y);
+  overlay.bezierCurveTo(
+    origin.x + unit.x * controlLength + normal.x * startWidth * rootPull,
+    origin.y + unit.y * controlLength + normal.y * startWidth * rootPull,
+    tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * tipPull,
+    tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * tipPull,
+    endLeft.x,
+    endLeft.y,
+  );
+  overlay.quadraticCurveTo(
+    tip.x + unit.x * endWidth * 0.28,
+    tip.y + unit.y * endWidth * 0.28,
+    endRight.x,
+    endRight.y,
+  );
+  overlay.bezierCurveTo(
+    tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * tipPull,
+    tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * tipPull,
+    origin.x + unit.x * controlLength - normal.x * startWidth * rootPull,
+    origin.y + unit.y * controlLength - normal.y * startWidth * rootPull,
+    startRight.x,
+    startRight.y,
+  );
+  overlay.lineTo(origin.x, origin.y);
+  overlay.lineTo(startLeft.x, startLeft.y);
+  overlay.closePath();
+}
+
+function drawElasticMaskPull(hand, grip = appState.grip) {
+  if (!grip.active || hand.key !== grip.targetKey) return;
+
+  const contact = getGripAnchorOnHand(hand, grip);
+  const tip = getGripTip(contact, grip);
+  const drag = { x: tip.x - contact.x, y: tip.y - contact.y };
+  const pullLength = Math.hypot(drag.x, drag.y);
+  if (pullLength < 3) return;
+
+  const base = getGripBaseOnHand(hand, tip, grip);
+  const tension = appState.tuning.tensionGain;
+  const widthGain = appState.tuning.widthGain;
+  const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
+  const baseWidth = clamp(distance(base.left, base.right) * 0.55 * widthGain, 16, 64);
+  const tipWidth = clamp(baseWidth * (0.66 - tension * 0.08 - pullRatio * (0.1 + tension * 0.08)), 8, 38);
+  const gradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
+  gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
+  gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
+  gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
+
+  overlay.save();
+  overlay.fillStyle = gradient;
+  traceElasticPatch(base, tip, tipWidth, tension);
+  overlay.fill();
+  overlay.restore();
+
+  overlay.save();
+  overlay.lineCap = "round";
+  overlay.globalAlpha = 0.58;
+  overlay.strokeStyle = "rgba(223, 255, 234, 0.55)";
+  overlay.lineWidth = clamp(baseWidth * 0.18, 3, 8);
+  overlay.beginPath();
+  overlay.moveTo(base.contact.x, base.contact.y);
+  overlay.quadraticCurveTo(
+    base.contact.x + drag.x * 0.48,
+    base.contact.y + drag.y * 0.48 - pullLength * 0.02,
+    tip.x,
+    tip.y,
+  );
+  overlay.stroke();
+  overlay.restore();
+}
+
+function drawHandMask(hand, emphasized) {
+  if (!appState.maskEnabled) return;
+  const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
+  for (const grip of activeGrips) {
+    drawElasticMaskPull(hand, grip);
+  }
+  drawEstimatedHandFill(hand, emphasized ? handMaskStyle.targetAlpha : handMaskStyle.baseAlpha, 0);
+
+  overlay.save();
+  overlay.globalAlpha = emphasized ? 0.32 : 0.22;
+  overlay.setLineDash([8, 7]);
+  overlay.lineWidth = 1.5;
+  overlay.strokeStyle = handMaskStyle.edge;
+  overlay.beginPath();
+  hand.hull.forEach((point, index) => {
+    if (index === 0) overlay.moveTo(point.x, point.y);
+    else overlay.lineTo(point.x, point.y);
+  });
+  overlay.closePath();
+  overlay.stroke();
+  overlay.restore();
+}
+
+function updateMaskFromHand(hand, grip = appState.grip) {
   const padding = Math.max(32, hand.palmScale * 0.34);
-  appState.grip.maskCenter = hand.bounds.center;
-  appState.grip.maskRadius = {
+  grip.maskCenter = hand.bounds.center;
+  grip.maskRadius = {
     x: Math.max(90, hand.bounds.radius.x + padding),
     y: Math.max(90, hand.bounds.radius.y + padding),
   };
-  appState.grip.effectRadius = clamp(hand.palmScale * 1.15, 95, 210);
+  grip.effectRadius = clamp(hand.palmScale * 1.15, 95, 210);
 }
 
-function releaseGrip() {
-  appState.grip.active = false;
-  appState.grip.pullerKey = null;
-  appState.grip.targetKey = null;
-  appState.grip.rawDrag = { x: 0, y: 0 };
+function releaseGrip(grip = appState.grip) {
+  grip.active = false;
+  grip.pullerKey = null;
+  grip.targetKey = null;
+  grip.rawDrag = { x: 0, y: 0 };
 }
 
-function updateGrip(hands) {
-  if (appState.grip.active) {
-    const puller = hands.find((hand) => hand.key === appState.grip.pullerKey);
-    const target = hands.find((hand) => hand.key === appState.grip.targetKey);
-    if (!puller || !target || !puller.pinching) {
-      releaseGrip();
-      return;
-    }
+function updateGripDrag(grip, puller, target) {
+  const { width, height } = getStageSize();
+  const maxPull = Math.min(width, height) * 0.44;
+  const dx = puller.pinch.x - grip.startPinch.x;
+  const dy = puller.pinch.y - grip.startPinch.y;
+  const length = Math.hypot(dx, dy);
+  const scale = length > maxPull ? maxPull / length : 1;
+  grip.rawDrag = { x: dx * scale, y: dy * scale };
+  grip.anchor = getGripAnchorOnHand(target, grip);
+  updateMaskFromHand(target, grip);
+}
 
-    const { width, height } = getStageSize();
-    const maxPull = Math.min(width, height) * 0.44;
-    const dx = puller.pinch.x - appState.grip.startPinch.x;
-    const dy = puller.pinch.y - appState.grip.startPinch.y;
-    const length = Math.hypot(dx, dy);
-    const scale = length > maxPull ? maxPull / length : 1;
-    appState.grip.rawDrag = { x: dx * scale, y: dy * scale };
-    updateMaskFromHand(target);
-    return;
+function createGripFromCandidate(puller, target) {
+  const grip = createGrip();
+  grip.active = true;
+  grip.pullerKey = puller.key;
+  grip.targetKey = target.key;
+  attachGripToTarget(puller.pinch, target, grip);
+  grip.startPinch = { ...puller.pinch };
+  grip.rawDrag = { x: 0, y: 0 };
+  updateMaskFromHand(target, grip);
+  return grip;
+}
+
+function refreshPrimaryGrip() {
+  appState.grip = appState.grips[0] || createGrip();
+  appState.visualDrag = appState.grip.active ? { ...appState.grip.rawDrag } : { x: 0, y: 0 };
+}
+
+function updateGrips(hands) {
+  const activeGrips = [];
+  const usedPullers = new Set();
+  const usedTargets = new Set();
+
+  for (const grip of appState.grips) {
+    const puller = hands.find((hand) => hand.key === grip.pullerKey);
+    const target = hands.find((hand) => hand.key === grip.targetKey);
+    if (!puller || !target || !puller.pinching) continue;
+
+    updateGripDrag(grip, puller, target);
+    activeGrips.push(grip);
+    usedPullers.add(grip.pullerKey);
+    usedTargets.add(grip.targetKey);
   }
 
-  let bestCandidate = null;
+  const candidates = [];
   for (const puller of hands) {
     if (!puller.pinching) continue;
+    if (usedPullers.has(puller.key) || usedTargets.has(puller.key)) continue;
     for (const target of hands) {
       if (puller.key === target.key) continue;
+      if (usedPullers.has(target.key) || usedTargets.has(target.key)) continue;
       const contactDistance = distanceToHull(puller.pinch, target.hull);
       const threshold = Math.max(24, target.palmScale * 0.38);
-      if (contactDistance <= threshold && (!bestCandidate || contactDistance < bestCandidate.score)) {
-        bestCandidate = { puller, target, score: contactDistance };
+      if (contactDistance <= threshold) {
+        candidates.push({ puller, target, score: contactDistance });
       }
     }
   }
 
-  if (!bestCandidate) return;
-  const { puller, target } = bestCandidate;
-  appState.grip.active = true;
-  appState.grip.pullerKey = puller.key;
-  appState.grip.targetKey = target.key;
-  appState.grip.anchor = { ...puller.pinch };
-  appState.grip.startPinch = { ...puller.pinch };
-  appState.grip.rawDrag = { x: 0, y: 0 };
-  appState.visualDrag = { x: 0, y: 0 };
-  updateMaskFromHand(target);
+  candidates.sort((a, b) => a.score - b.score);
+  const maxGrips = Math.max(1, Math.floor(hands.length / 2));
+  for (const { puller, target } of candidates) {
+    if (activeGrips.length >= maxGrips) break;
+    if (usedPullers.has(puller.key) || usedTargets.has(puller.key)) continue;
+    if (usedPullers.has(target.key) || usedTargets.has(target.key)) continue;
+
+    activeGrips.push(createGripFromCandidate(puller, target));
+    usedPullers.add(puller.key);
+    usedTargets.add(target.key);
+  }
+
+  appState.grips = activeGrips;
+  refreshPrimaryGrip();
 }
 
 function processHands(results) {
@@ -503,7 +823,7 @@ function processHands(results) {
   appState.hands = landmarks.map((handLandmarks, index) =>
     describeHand(handLandmarks, handedness[index], index),
   );
-  updateGrip(appState.hands);
+  updateGrips(appState.hands);
 }
 
 function drawHand(hand, color, emphasized) {
@@ -511,35 +831,34 @@ function drawHand(hand, color, emphasized) {
   overlay.lineCap = "round";
   overlay.lineJoin = "round";
 
-  if (appState.debug) {
-    overlay.lineWidth = emphasized ? 3 : 2;
-    overlay.strokeStyle = color;
-    for (const [start, end] of handConnections) {
-      overlay.beginPath();
-      overlay.moveTo(hand.points[start].x, hand.points[start].y);
-      overlay.lineTo(hand.points[end].x, hand.points[end].y);
-      overlay.stroke();
-    }
+  overlay.lineWidth = emphasized ? 3 : 2;
+  overlay.strokeStyle = color;
+  for (const [start, end] of handConnections) {
+    overlay.beginPath();
+    overlay.moveTo(hand.points[start].x, hand.points[start].y);
+    overlay.lineTo(hand.points[end].x, hand.points[end].y);
+    overlay.stroke();
+  }
 
-    for (const point of hand.points) {
-      overlay.beginPath();
-      overlay.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-      overlay.fillStyle = color;
-      overlay.fill();
-    }
+  for (const pointIndex of skeletonJointIndices) {
+    const point = hand.points[pointIndex];
+    overlay.beginPath();
+    overlay.arc(point.x, point.y, 3, 0, Math.PI * 2);
+    overlay.fillStyle = color;
+    overlay.fill();
+  }
 
-    if (emphasized) {
-      overlay.setLineDash([7, 7]);
-      overlay.lineWidth = 1.5;
-      overlay.strokeStyle = "rgba(186, 255, 215, 0.72)";
-      overlay.beginPath();
-      hand.hull.forEach((point, index) => {
-        if (index === 0) overlay.moveTo(point.x, point.y);
-        else overlay.lineTo(point.x, point.y);
-      });
-      overlay.closePath();
-      overlay.stroke();
-    }
+  if (emphasized) {
+    overlay.setLineDash([7, 7]);
+    overlay.lineWidth = 1.5;
+    overlay.strokeStyle = "rgba(186, 255, 215, 0.72)";
+    overlay.beginPath();
+    hand.hull.forEach((point, index) => {
+      if (index === 0) overlay.moveTo(point.x, point.y);
+      else overlay.lineTo(point.x, point.y);
+    });
+    overlay.closePath();
+    overlay.stroke();
   }
 
   if (hand.pinching || emphasized) {
@@ -554,13 +873,13 @@ function drawHand(hand, color, emphasized) {
   overlay.restore();
 }
 
-function drawGripGuide() {
-  const grip = appState.grip;
-  const drag = appState.visualDrag;
-  const pullLength = Math.hypot(drag.x, drag.y);
+function drawGripGuide(grip = appState.grip) {
+  const target = appState.hands.find((hand) => hand.key === grip.targetKey);
+  const anchor = target ? getGripAnchorOnHand(target, grip) : grip.anchor;
+  const tip = getGripTip(anchor, grip);
+  const pullLength = distance(anchor, tip);
   if (pullLength < 1 && !grip.active) return;
 
-  const tip = { x: grip.anchor.x + drag.x, y: grip.anchor.y + drag.y };
   overlay.save();
   overlay.lineCap = "round";
   overlay.shadowBlur = 18;
@@ -568,13 +887,13 @@ function drawGripGuide() {
   overlay.strokeStyle = "rgba(255, 143, 189, 0.92)";
   overlay.lineWidth = 2;
   overlay.beginPath();
-  overlay.moveTo(grip.anchor.x, grip.anchor.y);
+  overlay.moveTo(anchor.x, anchor.y);
   overlay.lineTo(tip.x, tip.y);
   overlay.stroke();
 
   overlay.shadowBlur = 0;
   overlay.beginPath();
-  overlay.arc(grip.anchor.x, grip.anchor.y, 13, 0, Math.PI * 2);
+  overlay.arc(anchor.x, anchor.y, 13, 0, Math.PI * 2);
   overlay.strokeStyle = "rgba(186, 255, 215, 0.92)";
   overlay.lineWidth = 2;
   overlay.stroke();
@@ -592,40 +911,62 @@ function drawGripGuide() {
 function drawOverlay() {
   const { width, height } = getStageSize();
   overlay.clearRect(0, 0, width, height);
+  const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
+  const pullerKeys = new Set(activeGrips.filter((grip) => grip.active).map((grip) => grip.pullerKey));
+  const targetKeys = new Set(activeGrips.filter((grip) => grip.active).map((grip) => grip.targetKey));
 
   for (const hand of appState.hands) {
-    const isPuller = hand.key === appState.grip.pullerKey;
-    const isTarget = hand.key === appState.grip.targetKey;
+    drawHandMask(hand, targetKeys.has(hand.key));
+  }
+
+  for (const hand of appState.hands) {
+    const isPuller = pullerKeys.has(hand.key);
+    const isTarget = targetKeys.has(hand.key);
     const color = isPuller ? "#ff8fbd" : isTarget ? "#9de9ff" : "rgba(230, 255, 240, 0.68)";
     drawHand(hand, color, isTarget);
   }
-  drawGripGuide();
+
+  for (const grip of activeGrips) {
+    drawGripGuide(grip);
+  }
 }
 
 function updateInterface() {
-  const pullLength = Math.hypot(appState.visualDrag.x, appState.visualDrag.y);
+  const target = appState.hands.find((hand) => hand.key === appState.grip.targetKey);
+  const contact = target ? getGripAnchorOnHand(target, appState.grip) : null;
+  const activeGripCount = appState.grips.length || (appState.grip.active ? 1 : 0);
+  const pullLength =
+    appState.grip.active && contact
+      ? distance(contact, getGripTip(contact, appState.grip))
+      : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
   trackingValue.textContent = demoMode ? "DEMO" : `${appState.hands.length} HANDS`;
-  modelValue.textContent = handModel.label;
+  modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
   accountValue.textContent = accountName.toUpperCase();
-  gripValue.textContent = appState.grip.active ? "LOCKED" : "OPEN";
+  gripValue.textContent = activeGripCount > 1 ? `${activeGripCount} LOCKED` : appState.grip.active ? "LOCKED" : "OPEN";
   pullValue.textContent = `${String(Math.round(pullLength)).padStart(3, "0")} PX`;
   stretchValue.textContent = `${stretch.toFixed(2)}×`;
   pullBar.style.width = `${clamp((pullLength / 300) * 100, 0, 100)}%`;
 
   stateDot.classList.toggle("is-ready", !appState.grip.active && (demoMode || appState.hands.length >= 2));
-  stateDot.classList.toggle("is-grabbed", appState.grip.active);
+  stateDot.classList.toggle("is-grabbed", activeGripCount > 0);
+  stage.classList.toggle("is-looking-for-hands", !demoMode && appState.hands.length === 0);
 
   if (demoMode) {
     message.textContent = appState.grip.active
       ? "そのままドラッグして皮膚を伸ばします"
       : "中央の手をドラッグして変形を試せます";
+  } else if (appState.hands.length === 0) {
+    message.textContent = "手をかざしてみよう";
   } else if (appState.hands.length < 2) {
-    message.textContent = "両手が画面に入るようにしてください";
-  } else if (appState.grip.active) {
-    message.textContent = "つまんだ指を動かすと皮膚が伸びます。指を離すと戻ります";
+    message.textContent = "もう片方の手も画面に入れてください";
+  } else if (activeGripCount > 0) {
+    message.textContent =
+      activeGripCount > 1
+        ? `${activeGripCount}組で同時に引っ張っています。指を離すと戻ります`
+        : "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
   } else {
-    message.textContent = "親指と人差し指でもう片方の手の皮膚をつまんでください";
+    message.textContent = "それぞれ親指と人差し指で、近くの手の皮膚をつまんでください";
   }
 }
 
@@ -769,7 +1110,7 @@ async function startCamera() {
     locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
   });
   hands.setOptions({
-    maxNumHands: 2,
+    maxNumHands: 4,
     modelComplexity: handModel.complexity,
     minDetectionConfidence: 0.68,
     minTrackingConfidence: 0.58,
@@ -781,16 +1122,30 @@ async function startCamera() {
     onFrame: async () => {
       await hands.send({ image: video });
     },
-    width: 1280,
-    height: 720,
+    width: 960,
+    height: 540,
   });
   await camera.start();
 }
 
-debugButton.addEventListener("click", () => {
-  appState.debug = !appState.debug;
-  debugButton.classList.toggle("is-active", appState.debug);
-  debugButton.textContent = appState.debug ? "骨格 ON" : "骨格 OFF";
+function formatGain(value) {
+  return `${Number(value).toFixed(2)}x`;
+}
+
+function bindTuningSlider(input, output, key) {
+  const update = () => {
+    const value = Number(input.value);
+    appState.tuning[key] = value;
+    output.value = formatGain(value);
+  };
+  input.addEventListener("input", update);
+  update();
+}
+
+maskButton.addEventListener("click", () => {
+  appState.maskEnabled = !appState.maskEnabled;
+  maskButton.classList.toggle("is-active", appState.maskEnabled);
+  maskButton.textContent = appState.maskEnabled ? "塗り ON" : "塗り OFF";
 });
 
 demoButton.addEventListener("click", () => {
@@ -802,6 +1157,9 @@ demoButton.addEventListener("click", () => {
 
 demoButton.classList.toggle("is-active", demoMode);
 demoButton.textContent = demoMode ? "カメラ" : "デモ";
+bindTuningSlider(stretchGainInput, stretchGainValue, "stretchGain");
+bindTuningSlider(tensionGainInput, tensionGainValue, "tensionGain");
+bindTuningSlider(widthGainInput, widthGainValue, "widthGain");
 stage.addEventListener("pointerdown", beginDemoPull);
 stage.addEventListener("pointermove", moveDemoPull);
 stage.addEventListener("pointerup", endDemoPull);

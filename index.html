@@ -31,8 +31,27 @@
             </div>
           </div>
           <div class="controls">
-            <button id="debugButton" class="control" type="button">骨格 OFF</button>
-            <button id="demoButton" class="control" type="button">デモ</button>
+            <div class="control-buttons">
+              <button id="maskButton" class="control is-active" type="button">塗り ON</button>
+              <button id="demoButton" class="control" type="button">デモ</button>
+            </div>
+            <div class="tuning-panel" aria-label="ストレッチ調整">
+              <label class="tuning-control" for="stretchGain">
+                <span>伸び</span>
+                <input id="stretchGain" type="range" min="0.75" max="1.35" step="0.05" value="1" />
+                <output id="stretchGainValue" for="stretchGain">1.00x</output>
+              </label>
+              <label class="tuning-control" for="tensionGain">
+                <span>張り</span>
+                <input id="tensionGain" type="range" min="0.65" max="1.45" step="0.05" value="1" />
+                <output id="tensionGainValue" for="tensionGain">1.00x</output>
+              </label>
+              <label class="tuning-control" for="widthGain">
+                <span>太さ</span>
+                <input id="widthGain" type="range" min="0.65" max="1.45" step="0.05" value="1" />
+                <output id="widthGainValue" for="widthGain">1.00x</output>
+              </label>
+            </div>
           </div>
         </header>
 
