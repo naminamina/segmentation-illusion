@@ -1,0 +1,53 @@
+# Skin Pull Stretch
+
+「Chikuwa Stretch Pinch」から派生した、手の皮膚をつまんで引っ張るカメラ作品です。
+
+Repository folder: `segmentation-illusion`
+
+## 動かし方
+
+1. このディレクトリでローカルサーバーを起動します。
+
+   ```sh
+   python3 -m http.server 8080
+   ```
+
+2. `http://localhost:8080` をブラウザで開き、カメラを許可します。
+3. 両手を映し、片方の親指と人差し指でもう片方の手に触れてからつまみます。
+4. つまんだまま指を動かすと、接触部分の映像が引っ張られて伸びます。
+
+画面左のメーターには、手検出モデルの設定（`HIGH`）とログインアカウント名が表示されます。
+アカウント表示を変更する場合は `http://localhost:8080/?account=your-name` のように開くと、その名前がブラウザに保存されます。
+
+## デモモード
+
+カメラなしで変形を確認する場合は `http://localhost:8080/?demo=1` を開き、中央の手をドラッグします。
+
+画面右上の「骨格 OFF」で手のランドマーク表示を切り替えられます。
+
+## Git / Codex 作業ルール
+
+- `main` は動作する基準状態として扱います。
+- 新しい実験や実装は、必ず作業ブランチを切ってから行います。
+
+  ```sh
+  git switch -c feature-name
+  ```
+
+- `main` に戻すときは、作業ブランチ上で変更をコミットしてから戻ります。未コミットのまま `main` に戻りません。
+
+  ```sh
+  git add .
+  git commit -m "Describe the experiment"
+  git switch main
+  ```
+
+- 実験が微妙だった場合も、作業ブランチは履歴として残します。`git switch -C main` のようにブランチを上書きする戻し方は使いません。
+- VS Code のターミナルやステータスバーにブランチが出ない場合は、まず初回コミットがあるか確認します。Git は初回コミット前だとブランチ一覧や表示が空に見えることがあります。
+
+## 変更記録
+
+- Project folder was renamed from `skin-pull-stretch` to `segmentation-illusion`.
+- Git repository was initialized.
+- SAM / SlimSAM based hand-mask experiment was attempted on `sam-hand-mask`, but it was too heavy for the browser workflow and was removed from the current `main` working state.
+- Current `main` state is back to the original MediaPipe Hands + WebGL skin-pull interaction without segmentation model loading.

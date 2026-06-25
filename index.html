@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101315" />
+    <title>Skin Pull Stretch</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body>
+    <main class="app">
+      <section id="stage" class="stage">
+        <video id="camera" playsinline muted></video>
+        <canvas id="warp" aria-label="変形されたカメラ映像"></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+
+        <header class="topbar">
+          <div class="brand">
+            <span class="brand__mark" aria-hidden="true"></span>
+            <div>
+              <p class="brand__eyebrow">HAND EXPERIMENT 02</p>
+              <h1>SKIN PULL</h1>
+            </div>
+          </div>
+          <div class="controls">
+            <button id="debugButton" class="control" type="button">骨格 OFF</button>
+            <button id="demoButton" class="control" type="button">デモ</button>
+          </div>
+        </header>
+
+        <aside class="meter" aria-live="polite">
+          <div class="meter__row">
+            <span class="meter__label">TRACKING</span>
+            <span id="trackingValue" class="meter__value">0 HANDS</span>
+          </div>
+          <div class="meter__row">
+            <span class="meter__label">MODEL</span>
+            <span id="modelValue" class="meter__value">HIGH</span>
+          </div>
+          <div class="meter__row">
+            <span class="meter__label">ACCOUNT</span>
+            <span id="accountValue" class="meter__value">TEN</span>
+          </div>
+          <div class="meter__row">
+            <span class="meter__label">GRIP</span>
+            <span id="gripValue" class="meter__value">OPEN</span>
+          </div>
+          <div class="meter__row">
+            <span class="meter__label">PULL</span>
+            <span id="pullValue" class="meter__value">000 PX</span>
+          </div>
+          <div class="meter__bar" aria-hidden="true">
+            <span id="pullBar"></span>
+          </div>
+          <div class="meter__row meter__row--large">
+            <span class="meter__label">STRETCH</span>
+            <span id="stretchValue" class="meter__value">1.00×</span>
+          </div>
+        </aside>
+
+        <div class="reticle" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+
+        <footer class="guide">
+          <span id="stateDot" class="guide__dot"></span>
+          <p id="message">カメラの使用を許可してください</p>
+        </footer>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>
