@@ -50,39 +50,13 @@
                 <input id="widthGain" type="range" min="0.65" max="1.45" step="0.05" value="1" />
                 <output id="widthGainValue" for="widthGain">1.00x</output>
               </label>
+              <div class="tuning-summary" aria-live="polite">
+                <span>STRETCH</span>
+                <strong id="stretchValue">1.00×</strong>
+              </div>
             </div>
           </div>
         </header>
-
-        <aside class="meter" aria-live="polite">
-          <div class="meter__row">
-            <span class="meter__label">TRACKING</span>
-            <span id="trackingValue" class="meter__value">0 HANDS</span>
-          </div>
-          <div class="meter__row">
-            <span class="meter__label">MODEL</span>
-            <span id="modelValue" class="meter__value">HIGH</span>
-          </div>
-          <div class="meter__row">
-            <span class="meter__label">ACCOUNT</span>
-            <span id="accountValue" class="meter__value">TEN</span>
-          </div>
-          <div class="meter__row">
-            <span class="meter__label">GRIP</span>
-            <span id="gripValue" class="meter__value">OPEN</span>
-          </div>
-          <div class="meter__row">
-            <span class="meter__label">PULL</span>
-            <span id="pullValue" class="meter__value">000 PX</span>
-          </div>
-          <div class="meter__bar" aria-hidden="true">
-            <span id="pullBar"></span>
-          </div>
-          <div class="meter__row meter__row--large">
-            <span class="meter__label">STRETCH</span>
-            <span id="stretchValue" class="meter__value">1.00×</span>
-          </div>
-        </aside>
 
         <div class="reticle" aria-hidden="true">
           <span></span>

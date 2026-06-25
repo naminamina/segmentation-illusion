@@ -6,12 +6,6 @@ const overlay = overlayCanvas.getContext("2d");
 const message = document.querySelector("#message");
 const stateDot = document.querySelector("#stateDot");
 const maskButton = document.querySelector("#maskButton");
-const trackingValue = document.querySelector("#trackingValue");
-const modelValue = document.querySelector("#modelValue");
-const accountValue = document.querySelector("#accountValue");
-const gripValue = document.querySelector("#gripValue");
-const pullValue = document.querySelector("#pullValue");
-const pullBar = document.querySelector("#pullBar");
 const stretchValue = document.querySelector("#stretchValue");
 const stretchGainInput = document.querySelector("#stretchGain");
 const tensionGainInput = document.querySelector("#tensionGain");
@@ -20,12 +14,10 @@ const stretchGainValue = document.querySelector("#stretchGainValue");
 const tensionGainValue = document.querySelector("#tensionGainValue");
 const widthGainValue = document.querySelector("#widthGainValue");
 
-const query = new URLSearchParams(window.location.search);
 const handModel = {
   label: "FAST",
   complexity: 0,
 };
-const accountName = getAccountName();
 const handConnections = [
   [0, 1],
   [1, 2],
@@ -92,15 +84,6 @@ function createGrip() {
 }
 
 const pinchMemory = new Map();
-
-function getAccountName() {
-  const queryAccount = query.get("account")?.trim();
-  if (queryAccount) {
-    window.localStorage.setItem("skinPullAccount", queryAccount);
-    return queryAccount;
-  }
-  return window.localStorage.getItem("skinPullAccount") || "ten";
-}
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -933,13 +916,7 @@ function updateInterface() {
       ? distance(contact, getGripTip(contact, appState.grip))
       : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
-  trackingValue.textContent = `${appState.hands.length} HANDS`;
-  modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
-  accountValue.textContent = accountName.toUpperCase();
-  gripValue.textContent = activeGripCount > 1 ? `${activeGripCount} LOCKED` : appState.grip.active ? "LOCKED" : "OPEN";
-  pullValue.textContent = `${String(Math.round(pullLength)).padStart(3, "0")} PX`;
   stretchValue.textContent = `${stretch.toFixed(2)}×`;
-  pullBar.style.width = `${clamp((pullLength / 300) * 100, 0, 100)}%`;
 
   stateDot.classList.toggle("is-ready", !appState.grip.active && appState.hands.length >= 2);
   stateDot.classList.toggle("is-grabbed", activeGripCount > 0);

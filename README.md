@@ -22,8 +22,7 @@ Repository folder: `segmentation-illusion`
 3. 両手を映し、片方の親指と人差し指でもう片方の手に触れてからつまみます。
 4. つまんだまま指を動かすと、接触部分の映像が引っ張られて伸びます。
 
-画面左のメーターには、手検出モデルの設定（`HIGH`）とログインアカウント名が表示されます。
-アカウント表示を変更する場合は `http://localhost:8080/?account=your-name` のように開くと、その名前がブラウザに保存されます。
+画面右上のスライダーで、伸び、張り、太さを調整できます。現在の伸び量はスライダー群の下に `STRETCH` として表示されます。
 
 手の骨格は常に表示されます。画面右上の「塗り ON」で、手領域のセグメンテーション風の色塗りを切り替えられます。
 
@@ -247,3 +246,4 @@ drawGripGuide();
 - 2026-06-25: Promoted `multiplayer-hand-pairs` into `main`.
 - 2026-06-25: Removed demo mode completely from `main`: the demo button, `?demo=1` path, generated demo canvas, and pointer-drag demo handlers are gone.
 - 2026-06-25: Simplified the guide copy: removed the intermediate "もう片方の手" prompt and now shows "手の甲をつまんで伸ばしてみよう" once any hand is visible.
+- 2026-06-25: Moved the `STRETCH` value into the tuning panel under the sliders and removed the separate left-side meter UI.
