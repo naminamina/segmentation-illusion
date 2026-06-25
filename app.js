@@ -73,7 +73,12 @@ const appState = {
     widthGain: 1,
   },
   lastTime: performance.now(),
-  grip: {
+  grip: createGrip(),
+  grips: [],
+};
+
+function createGrip() {
+  return {
     active: false,
     pullerKey: null,
     targetKey: null,
@@ -86,8 +91,8 @@ const appState = {
     maskCenter: { x: 0, y: 0 },
     maskRadius: { x: 160, y: 160 },
     effectRadius: 150,
-  },
-};
+  };
+}
 
 const pinchMemory = new Map();
 const demoCanvas = document.createElement("canvas");
@@ -484,34 +489,34 @@ function getNearestPointPair(point, points, minimumDistance) {
   return [first, second];
 }
 
-function attachGripToTarget(point, target) {
+function attachGripToTarget(point, target, grip = appState.grip) {
   const attachIndex = getNearestPointIndex(point, target.points);
   const attachPoint = target.points[attachIndex];
   const baseIndices = getNearestPointPair(point, target.points, Math.max(12, target.palmScale * 0.16));
-  appState.grip.attachIndex = attachIndex;
-  appState.grip.baseIndices = baseIndices;
-  appState.grip.attachOffset = {
+  grip.attachIndex = attachIndex;
+  grip.baseIndices = baseIndices;
+  grip.attachOffset = {
     x: point.x - attachPoint.x,
     y: point.y - attachPoint.y,
   };
-  appState.grip.anchor = point;
+  grip.anchor = point;
 }
 
-function getGripAnchorOnHand(hand) {
-  const attachPoint = hand.points[appState.grip.attachIndex] || hand.bounds.center;
+function getGripAnchorOnHand(hand, grip = appState.grip) {
+  const attachPoint = hand.points[grip.attachIndex] || hand.bounds.center;
   const offsetLimit = Math.max(8, hand.palmScale * 0.14);
-  const offsetLength = Math.hypot(appState.grip.attachOffset.x, appState.grip.attachOffset.y);
+  const offsetLength = Math.hypot(grip.attachOffset.x, grip.attachOffset.y);
   const offsetScale = offsetLength > offsetLimit ? offsetLimit / offsetLength : 1;
   return {
-    x: attachPoint.x + appState.grip.attachOffset.x * offsetScale,
-    y: attachPoint.y + appState.grip.attachOffset.y * offsetScale,
+    x: attachPoint.x + grip.attachOffset.x * offsetScale,
+    y: attachPoint.y + grip.attachOffset.y * offsetScale,
   };
 }
 
-function getGripBaseOnHand(hand, tip) {
-  const contact = getGripAnchorOnHand(hand);
+function getGripBaseOnHand(hand, tip, grip = appState.grip) {
+  const contact = getGripAnchorOnHand(hand, grip);
   const vector = getVector(contact, tip);
-  const basePoints = appState.grip.baseIndices.map((index) => hand.points[index] || contact);
+  const basePoints = grip.baseIndices.map((index) => hand.points[index] || contact);
   const [a, b] = basePoints;
   const aSide = (a.x - contact.x) * vector.normal.x + (a.y - contact.y) * vector.normal.y;
   const bSide = (b.x - contact.x) * vector.normal.x + (b.y - contact.y) * vector.normal.y;
@@ -520,8 +525,8 @@ function getGripBaseOnHand(hand, tip) {
   return { left, contact, right };
 }
 
-function getGripTip(contact) {
-  const puller = appState.hands.find((hand) => hand.key === appState.grip.pullerKey);
+function getGripTip(contact, grip = appState.grip) {
+  const puller = appState.hands.find((hand) => hand.key === grip.pullerKey);
   if (puller) {
     return {
       x: contact.x + (puller.pinch.x - contact.x) * appState.tuning.stretchGain,
@@ -537,7 +542,7 @@ function getGripTip(contact) {
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
-  const key = label;
+  const key = `${label}-${index}`;
   const palmScale = Math.max(distance(points[5], points[17]), distance(points[0], points[9]));
   const pinchDistance = distance(points[4], points[8]);
   const pinchRatio = pinchDistance / Math.max(1, palmScale);
@@ -653,16 +658,16 @@ function traceElasticPatch(base, tip, endWidth, tension) {
   overlay.closePath();
 }
 
-function drawElasticMaskPull(hand) {
-  if (!appState.grip.active || hand.key !== appState.grip.targetKey) return;
+function drawElasticMaskPull(hand, grip = appState.grip) {
+  if (!grip.active || hand.key !== grip.targetKey) return;
 
-  const contact = getGripAnchorOnHand(hand);
-  const tip = getGripTip(contact);
+  const contact = getGripAnchorOnHand(hand, grip);
+  const tip = getGripTip(contact, grip);
   const drag = { x: tip.x - contact.x, y: tip.y - contact.y };
   const pullLength = Math.hypot(drag.x, drag.y);
   if (pullLength < 3) return;
 
-  const base = getGripBaseOnHand(hand, tip);
+  const base = getGripBaseOnHand(hand, tip, grip);
   const tension = appState.tuning.tensionGain;
   const widthGain = appState.tuning.widthGain;
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
@@ -698,7 +703,10 @@ function drawElasticMaskPull(hand) {
 
 function drawHandMask(hand, emphasized) {
   if (!appState.maskEnabled) return;
-  drawElasticMaskPull(hand);
+  const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
+  for (const grip of activeGrips) {
+    drawElasticMaskPull(hand, grip);
+  }
   drawEstimatedHandFill(hand, emphasized ? handMaskStyle.targetAlpha : handMaskStyle.baseAlpha, 0);
 
   overlay.save();
@@ -716,67 +724,97 @@ function drawHandMask(hand, emphasized) {
   overlay.restore();
 }
 
-function updateMaskFromHand(hand) {
+function updateMaskFromHand(hand, grip = appState.grip) {
   const padding = Math.max(32, hand.palmScale * 0.34);
-  appState.grip.maskCenter = hand.bounds.center;
-  appState.grip.maskRadius = {
+  grip.maskCenter = hand.bounds.center;
+  grip.maskRadius = {
     x: Math.max(90, hand.bounds.radius.x + padding),
     y: Math.max(90, hand.bounds.radius.y + padding),
   };
-  appState.grip.effectRadius = clamp(hand.palmScale * 1.15, 95, 210);
+  grip.effectRadius = clamp(hand.palmScale * 1.15, 95, 210);
 }
 
-function releaseGrip() {
-  appState.grip.active = false;
-  appState.grip.pullerKey = null;
-  appState.grip.targetKey = null;
-  appState.grip.rawDrag = { x: 0, y: 0 };
+function releaseGrip(grip = appState.grip) {
+  grip.active = false;
+  grip.pullerKey = null;
+  grip.targetKey = null;
+  grip.rawDrag = { x: 0, y: 0 };
 }
 
-function updateGrip(hands) {
-  if (appState.grip.active) {
-    const puller = hands.find((hand) => hand.key === appState.grip.pullerKey);
-    const target = hands.find((hand) => hand.key === appState.grip.targetKey);
-    if (!puller || !target || !puller.pinching) {
-      releaseGrip();
-      return;
-    }
+function updateGripDrag(grip, puller, target) {
+  const { width, height } = getStageSize();
+  const maxPull = Math.min(width, height) * 0.44;
+  const dx = puller.pinch.x - grip.startPinch.x;
+  const dy = puller.pinch.y - grip.startPinch.y;
+  const length = Math.hypot(dx, dy);
+  const scale = length > maxPull ? maxPull / length : 1;
+  grip.rawDrag = { x: dx * scale, y: dy * scale };
+  grip.anchor = getGripAnchorOnHand(target, grip);
+  updateMaskFromHand(target, grip);
+}
 
-    const { width, height } = getStageSize();
-    const maxPull = Math.min(width, height) * 0.44;
-    const dx = puller.pinch.x - appState.grip.startPinch.x;
-    const dy = puller.pinch.y - appState.grip.startPinch.y;
-    const length = Math.hypot(dx, dy);
-    const scale = length > maxPull ? maxPull / length : 1;
-    appState.grip.rawDrag = { x: dx * scale, y: dy * scale };
-    appState.grip.anchor = getGripAnchorOnHand(target);
-    updateMaskFromHand(target);
-    return;
+function createGripFromCandidate(puller, target) {
+  const grip = createGrip();
+  grip.active = true;
+  grip.pullerKey = puller.key;
+  grip.targetKey = target.key;
+  attachGripToTarget(puller.pinch, target, grip);
+  grip.startPinch = { ...puller.pinch };
+  grip.rawDrag = { x: 0, y: 0 };
+  updateMaskFromHand(target, grip);
+  return grip;
+}
+
+function refreshPrimaryGrip() {
+  appState.grip = appState.grips[0] || createGrip();
+  appState.visualDrag = appState.grip.active ? { ...appState.grip.rawDrag } : { x: 0, y: 0 };
+}
+
+function updateGrips(hands) {
+  const activeGrips = [];
+  const usedPullers = new Set();
+  const usedTargets = new Set();
+
+  for (const grip of appState.grips) {
+    const puller = hands.find((hand) => hand.key === grip.pullerKey);
+    const target = hands.find((hand) => hand.key === grip.targetKey);
+    if (!puller || !target || !puller.pinching) continue;
+
+    updateGripDrag(grip, puller, target);
+    activeGrips.push(grip);
+    usedPullers.add(grip.pullerKey);
+    usedTargets.add(grip.targetKey);
   }
 
-  let bestCandidate = null;
+  const candidates = [];
   for (const puller of hands) {
     if (!puller.pinching) continue;
+    if (usedPullers.has(puller.key) || usedTargets.has(puller.key)) continue;
     for (const target of hands) {
       if (puller.key === target.key) continue;
+      if (usedPullers.has(target.key) || usedTargets.has(target.key)) continue;
       const contactDistance = distanceToHull(puller.pinch, target.hull);
       const threshold = Math.max(24, target.palmScale * 0.38);
-      if (contactDistance <= threshold && (!bestCandidate || contactDistance < bestCandidate.score)) {
-        bestCandidate = { puller, target, score: contactDistance };
+      if (contactDistance <= threshold) {
+        candidates.push({ puller, target, score: contactDistance });
       }
     }
   }
 
-  if (!bestCandidate) return;
-  const { puller, target } = bestCandidate;
-  appState.grip.active = true;
-  appState.grip.pullerKey = puller.key;
-  appState.grip.targetKey = target.key;
-  attachGripToTarget(puller.pinch, target);
-  appState.grip.startPinch = { ...puller.pinch };
-  appState.grip.rawDrag = { x: 0, y: 0 };
-  appState.visualDrag = { x: 0, y: 0 };
-  updateMaskFromHand(target);
+  candidates.sort((a, b) => a.score - b.score);
+  const maxGrips = Math.max(1, Math.floor(hands.length / 2));
+  for (const { puller, target } of candidates) {
+    if (activeGrips.length >= maxGrips) break;
+    if (usedPullers.has(puller.key) || usedTargets.has(puller.key)) continue;
+    if (usedPullers.has(target.key) || usedTargets.has(target.key)) continue;
+
+    activeGrips.push(createGripFromCandidate(puller, target));
+    usedPullers.add(puller.key);
+    usedTargets.add(target.key);
+  }
+
+  appState.grips = activeGrips;
+  refreshPrimaryGrip();
 }
 
 function processHands(results) {
@@ -785,7 +823,7 @@ function processHands(results) {
   appState.hands = landmarks.map((handLandmarks, index) =>
     describeHand(handLandmarks, handedness[index], index),
   );
-  updateGrip(appState.hands);
+  updateGrips(appState.hands);
 }
 
 function drawHand(hand, color, emphasized) {
@@ -835,11 +873,10 @@ function drawHand(hand, color, emphasized) {
   overlay.restore();
 }
 
-function drawGripGuide() {
-  const grip = appState.grip;
+function drawGripGuide(grip = appState.grip) {
   const target = appState.hands.find((hand) => hand.key === grip.targetKey);
-  const anchor = target ? getGripAnchorOnHand(target) : grip.anchor;
-  const tip = getGripTip(anchor);
+  const anchor = target ? getGripAnchorOnHand(target, grip) : grip.anchor;
+  const tip = getGripTip(anchor, grip);
   const pullLength = distance(anchor, tip);
   if (pullLength < 1 && !grip.active) return;
 
@@ -874,38 +911,45 @@ function drawGripGuide() {
 function drawOverlay() {
   const { width, height } = getStageSize();
   overlay.clearRect(0, 0, width, height);
+  const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
+  const pullerKeys = new Set(activeGrips.filter((grip) => grip.active).map((grip) => grip.pullerKey));
+  const targetKeys = new Set(activeGrips.filter((grip) => grip.active).map((grip) => grip.targetKey));
 
   for (const hand of appState.hands) {
-    drawHandMask(hand, hand.key === appState.grip.targetKey);
+    drawHandMask(hand, targetKeys.has(hand.key));
   }
 
   for (const hand of appState.hands) {
-    const isPuller = hand.key === appState.grip.pullerKey;
-    const isTarget = hand.key === appState.grip.targetKey;
+    const isPuller = pullerKeys.has(hand.key);
+    const isTarget = targetKeys.has(hand.key);
     const color = isPuller ? "#ff8fbd" : isTarget ? "#9de9ff" : "rgba(230, 255, 240, 0.68)";
     drawHand(hand, color, isTarget);
   }
-  drawGripGuide();
+
+  for (const grip of activeGrips) {
+    drawGripGuide(grip);
+  }
 }
 
 function updateInterface() {
   const target = appState.hands.find((hand) => hand.key === appState.grip.targetKey);
-  const contact = target ? getGripAnchorOnHand(target) : null;
+  const contact = target ? getGripAnchorOnHand(target, appState.grip) : null;
+  const activeGripCount = appState.grips.length || (appState.grip.active ? 1 : 0);
   const pullLength =
     appState.grip.active && contact
-      ? distance(contact, getGripTip(contact))
+      ? distance(contact, getGripTip(contact, appState.grip))
       : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
   trackingValue.textContent = demoMode ? "DEMO" : `${appState.hands.length} HANDS`;
   modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
   accountValue.textContent = accountName.toUpperCase();
-  gripValue.textContent = appState.grip.active ? "LOCKED" : "OPEN";
+  gripValue.textContent = activeGripCount > 1 ? `${activeGripCount} LOCKED` : appState.grip.active ? "LOCKED" : "OPEN";
   pullValue.textContent = `${String(Math.round(pullLength)).padStart(3, "0")} PX`;
   stretchValue.textContent = `${stretch.toFixed(2)}×`;
   pullBar.style.width = `${clamp((pullLength / 300) * 100, 0, 100)}%`;
 
   stateDot.classList.toggle("is-ready", !appState.grip.active && (demoMode || appState.hands.length >= 2));
-  stateDot.classList.toggle("is-grabbed", appState.grip.active);
+  stateDot.classList.toggle("is-grabbed", activeGripCount > 0);
   stage.classList.toggle("is-looking-for-hands", !demoMode && appState.hands.length === 0);
 
   if (demoMode) {
@@ -916,10 +960,13 @@ function updateInterface() {
     message.textContent = "手をかざしてみよう";
   } else if (appState.hands.length < 2) {
     message.textContent = "もう片方の手も画面に入れてください";
-  } else if (appState.grip.active) {
-    message.textContent = "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
+  } else if (activeGripCount > 0) {
+    message.textContent =
+      activeGripCount > 1
+        ? `${activeGripCount}組で同時に引っ張っています。指を離すと戻ります`
+        : "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
   } else {
-    message.textContent = "手の推定領域を塗りながら、もう片方の手の皮膚をつまんでください";
+    message.textContent = "それぞれ親指と人差し指で、近くの手の皮膚をつまんでください";
   }
 }
 
@@ -1063,7 +1110,7 @@ async function startCamera() {
     locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
   });
   hands.setOptions({
-    maxNumHands: 2,
+    maxNumHands: 4,
     modelComplexity: handModel.complexity,
     minDetectionConfidence: 0.68,
     minTrackingConfidence: 0.58,

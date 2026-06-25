@@ -61,3 +61,4 @@ Repository folder: `segmentation-illusion`
 - 2026-06-25: Created `align-pinch-tip-overlay` so the stretched membrane tip and pink pull guide use the live pinching hand position instead of a delayed virtual tip.
 - 2026-06-25: Simplified the `align-pinch-tip-overlay` HUD: only the stretch value remains in the upper-left overlay, and the no-hand state now shows a larger "手をかざしてみよう" prompt.
 - 2026-06-25: Created `stretch-tuning-sliders` to expose three realtime controls for the elastic overlay: stretch length, membrane tension, and membrane width.
+- 2026-06-25: Created `multiplayer-hand-pairs` from `stretch-tuning-sliders`: MediaPipe now tracks up to four hands, hand keys include the detection index to avoid left/right collisions, and multiple pinch pairs can stretch separate color membranes at the same time.
