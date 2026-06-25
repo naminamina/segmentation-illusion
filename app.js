@@ -307,7 +307,7 @@ function createWarpRenderer(canvas) {
       const maskRadius = state.grip.maskRadius;
       gl.uniform2f(locations.resolution, width, height);
       gl.uniform2f(locations.anchor, anchor.x / width, anchor.y / height);
-      gl.uniform2f(locations.drag, state.visualDrag.x / width, state.visualDrag.y / height);
+      gl.uniform2f(locations.drag, 0, 0);
       gl.uniform2f(locations.maskCenter, maskCenter.x / width, maskCenter.y / height);
       gl.uniform2f(
         locations.maskRadius,
@@ -315,7 +315,7 @@ function createWarpRenderer(canvas) {
         Math.max(1, maskRadius.y) / height,
       );
       gl.uniform1f(locations.radius, state.grip.effectRadius);
-      gl.uniform1f(locations.strength, 1.0);
+      gl.uniform1f(locations.strength, 0.0);
       gl.uniform1i(locations.image, 0);
       gl.uniform1f(locations.hasImage, source ? 1 : 0);
 
@@ -489,8 +489,31 @@ function drawMaskShape(hand, alpha, blur = 0) {
   overlay.restore();
 }
 
+function drawStretchedMaskTrail(hand) {
+  const drag = appState.visualDrag;
+  const pullLength = Math.hypot(drag.x, drag.y);
+  if (!appState.grip.active || hand.key !== appState.grip.targetKey || pullLength < 3) return;
+
+  const steps = clamp(Math.ceil(pullLength / 16), 5, 22);
+  for (let index = steps; index >= 1; index -= 1) {
+    const t = index / steps;
+    const ease = 1 - (1 - t) * (1 - t);
+    const alpha = (0.2 + 0.24 * t) * (1 - t * 0.28);
+    const blur = 10 - t * 4;
+
+    overlay.save();
+    overlay.translate(drag.x * ease, drag.y * ease);
+    overlay.translate(hand.bounds.center.x, hand.bounds.center.y);
+    overlay.scale(1 + t * 0.035, 1 + t * 0.035);
+    overlay.translate(-hand.bounds.center.x, -hand.bounds.center.y);
+    drawMaskShape(hand, alpha, blur);
+    overlay.restore();
+  }
+}
+
 function drawHandMask(hand, emphasized) {
   if (!appState.maskEnabled) return;
+  drawStretchedMaskTrail(hand);
   drawMaskShape(hand, emphasized ? 0.28 : 0.2, 7);
   drawMaskShape(hand, emphasized ? 0.5 : 0.42, 0);
 
@@ -699,7 +722,7 @@ function updateInterface() {
   } else if (appState.hands.length < 2) {
     message.textContent = "手の骨格と推定領域を表示しています。両手が画面に入るようにしてください";
   } else if (appState.grip.active) {
-    message.textContent = "つまんだ指を動かすと皮膚が伸びます。指を離すと戻ります";
+    message.textContent = "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
   } else {
     message.textContent = "手の推定領域を塗りながら、もう片方の手の皮膚をつまんでください";
   }

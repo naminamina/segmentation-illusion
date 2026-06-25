@@ -53,3 +53,4 @@ Repository folder: `segmentation-illusion`
 - Current `main` state is back to the original MediaPipe Hands + WebGL skin-pull interaction without segmentation model loading.
 - 2026-06-25: Created the first `main` baseline commit so VS Code can show real branches. Recreated `sam-hand-mask` as a parked branch from `main`; future experiments should be committed on their branch before switching back to `main`.
 - 2026-06-25: Created `landmark-segmentation-overlay` for a lightweight real-time overlay: MediaPipe hand skeleton is always visible, and the hand region is approximated from landmarks with a blurred cyan fill.
+- 2026-06-25: Updated the overlay experiment so the camera image no longer stretches; only the cyan segmentation-like hand fill stretches outward while pulling.
