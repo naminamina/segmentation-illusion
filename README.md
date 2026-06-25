@@ -61,7 +61,7 @@ Repository folder: `segmentation-illusion`
 | `performance-lighten-overlay` | `5d911c5` | `landmark-segmentation-overlay` を軽量化。Canvas blur 削除、`modelComplexity: 0`、カメラ 960x540、関節点描画を削減。 | 良好 |
 | `elastic-anchor-overlay` | `8693fe4` | 伸びる膜の根元をターゲット手の最近傍ランドマークに埋め込み、手の動きに追従するよう調整。 | 実験 |
 | `landmark-root-triangle-overlay` | `34ff4bd` | 伸びる根元を、ターゲット手のランドマーク2点 + つまんでいる接地点の3点で作る。 | 実験 |
-| `align-pinch-tip-overlay` | `f3ed6ae` | 伸ばす膜の先端とピンクのガイド点を、遅延した仮想点ではなく現在のつまみ手の `pinch` 座標に合わせる。 | 最新実験 |
+| `align-pinch-tip-overlay` | `6a83b25` | 伸ばす膜の先端とピンクのガイド点を現在のつまみ手の `pinch` 座標に合わせる。左上HUDは `STRETCH` だけに整理し、手が未検出のときは「手をかざしてみよう」を表示。 | 最新実験 |
 
 ブランチの流れ:
 
@@ -82,3 +82,4 @@ main
 - Current `main` state is back to the original MediaPipe Hands + WebGL skin-pull interaction without segmentation model loading.
 - 2026-06-25: Created the first `main` baseline commit so VS Code can show real branches. Recreated `sam-hand-mask` as a parked branch from `main`; future experiments should be committed on their branch before switching back to `main`.
 - 2026-06-25: Switched from `align-pinch-tip-overlay` back to `main` after committing the experiment, then added this branch map so each experiment can be identified from the main README.
+- 2026-06-25: Updated the `align-pinch-tip-overlay` branch entry after simplifying the HUD to stretch-only and adding the no-hand prompt.
