@@ -6,7 +6,6 @@ const overlay = overlayCanvas.getContext("2d");
 const message = document.querySelector("#message");
 const stateDot = document.querySelector("#stateDot");
 const maskButton = document.querySelector("#maskButton");
-const demoButton = document.querySelector("#demoButton");
 const trackingValue = document.querySelector("#trackingValue");
 const modelValue = document.querySelector("#modelValue");
 const accountValue = document.querySelector("#accountValue");
@@ -22,7 +21,6 @@ const tensionGainValue = document.querySelector("#tensionGainValue");
 const widthGainValue = document.querySelector("#widthGainValue");
 
 const query = new URLSearchParams(window.location.search);
-const demoMode = query.get("demo") === "1";
 const handModel = {
   label: "FAST",
   complexity: 0,
@@ -65,7 +63,6 @@ const appState = {
   hands: [],
   maskEnabled: true,
   sourceReady: false,
-  demoTextureUploaded: false,
   visualDrag: { x: 0, y: 0 },
   tuning: {
     stretchGain: 1,
@@ -95,10 +92,6 @@ function createGrip() {
 }
 
 const pinchMemory = new Map();
-const demoCanvas = document.createElement("canvas");
-demoCanvas.width = 1280;
-demoCanvas.height = 720;
-const demoContext = demoCanvas.getContext("2d");
 
 function getAccountName() {
   const queryAccount = query.get("account")?.trim();
@@ -940,7 +933,7 @@ function updateInterface() {
       ? distance(contact, getGripTip(contact, appState.grip))
       : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
-  trackingValue.textContent = demoMode ? "DEMO" : `${appState.hands.length} HANDS`;
+  trackingValue.textContent = `${appState.hands.length} HANDS`;
   modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
   accountValue.textContent = accountName.toUpperCase();
   gripValue.textContent = activeGripCount > 1 ? `${activeGripCount} LOCKED` : appState.grip.active ? "LOCKED" : "OPEN";
@@ -948,15 +941,11 @@ function updateInterface() {
   stretchValue.textContent = `${stretch.toFixed(2)}×`;
   pullBar.style.width = `${clamp((pullLength / 300) * 100, 0, 100)}%`;
 
-  stateDot.classList.toggle("is-ready", !appState.grip.active && (demoMode || appState.hands.length >= 2));
+  stateDot.classList.toggle("is-ready", !appState.grip.active && appState.hands.length >= 2);
   stateDot.classList.toggle("is-grabbed", activeGripCount > 0);
-  stage.classList.toggle("is-looking-for-hands", !demoMode && appState.hands.length === 0);
+  stage.classList.toggle("is-looking-for-hands", appState.hands.length === 0);
 
-  if (demoMode) {
-    message.textContent = appState.grip.active
-      ? "そのままドラッグして皮膚を伸ばします"
-      : "中央の手をドラッグして変形を試せます";
-  } else if (appState.hands.length === 0) {
+  if (appState.hands.length === 0) {
     message.textContent = "手をかざしてみよう";
   } else if (appState.hands.length < 2) {
     message.textContent = "もう片方の手も画面に入れてください";
@@ -968,61 +957,6 @@ function updateInterface() {
   } else {
     message.textContent = "それぞれ親指と人差し指で、近くの手の皮膚をつまんでください";
   }
-}
-
-function drawDemoScene() {
-  const context = demoContext;
-  const width = demoCanvas.width;
-  const height = demoCanvas.height;
-  const background = context.createLinearGradient(0, 0, width, height);
-  background.addColorStop(0, "#283235");
-  background.addColorStop(0.55, "#152124");
-  background.addColorStop(1, "#101719");
-  context.fillStyle = background;
-  context.fillRect(0, 0, width, height);
-
-  context.save();
-  context.globalAlpha = 0.13;
-  context.strokeStyle = "#c5ffe0";
-  for (let x = -height; x < width + height; x += 52) {
-    context.beginPath();
-    context.moveTo(x, 0);
-    context.lineTo(x - height, height);
-    context.stroke();
-  }
-  context.restore();
-
-  context.save();
-  context.translate(width * 0.5, height * 0.61);
-  context.rotate(-0.08);
-  context.shadowColor = "rgba(0, 0, 0, 0.36)";
-  context.shadowBlur = 45;
-  const skin = context.createRadialGradient(-80, -90, 10, 0, 20, 390);
-  skin.addColorStop(0, "#ffd2b7");
-  skin.addColorStop(0.58, "#d89879");
-  skin.addColorStop(1, "#965f4e");
-  context.fillStyle = skin;
-  context.beginPath();
-  context.moveTo(-430, 90);
-  context.bezierCurveTo(-330, -15, -245, -150, -100, -172);
-  context.bezierCurveTo(70, -198, 275, -146, 408, -18);
-  context.bezierCurveTo(470, 41, 426, 166, 330, 210);
-  context.bezierCurveTo(165, 286, -86, 265, -265, 221);
-  context.bezierCurveTo(-352, 198, -420, 153, -430, 90);
-  context.fill();
-
-  context.globalAlpha = 0.24;
-  context.strokeStyle = "#724c40";
-  context.lineWidth = 4;
-  for (let index = 0; index < 4; index += 1) {
-    context.beginPath();
-    context.moveTo(-155 + index * 80, -132);
-    context.bezierCurveTo(-120 + index * 80, -60, -120 + index * 72, 12, -88 + index * 68, 84);
-    context.stroke();
-  }
-  context.restore();
-
-  appState.sourceReady = true;
 }
 
 function updateSpring(deltaTime) {
@@ -1042,65 +976,20 @@ function frame(now) {
   appState.lastTime = now;
   updateSpring(deltaTime);
 
-  let source = null;
-  if (demoMode) {
-    if (!appState.sourceReady) drawDemoScene();
-    source = demoCanvas;
-  } else if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    source = video;
+  const source = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? video : null;
+  if (source) {
     appState.sourceReady = true;
   }
 
   if (warpRenderer) {
-    const shouldUploadTexture = !demoMode || !appState.demoTextureUploaded;
-    warpRenderer.render(source, appState, shouldUploadTexture);
-    if (demoMode && source) appState.demoTextureUploaded = true;
+    warpRenderer.render(source, appState, true);
   }
   drawOverlay();
   updateInterface();
   requestAnimationFrame(frame);
 }
 
-function stagePoint(event) {
-  const rect = stage.getBoundingClientRect();
-  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-}
-
-function beginDemoPull(event) {
-  if (!demoMode) return;
-  const point = stagePoint(event);
-  const { width, height } = getStageSize();
-  const center = { x: width * 0.5, y: height * 0.61 };
-  if (distance(point, center) > Math.min(width, height) * 0.35) return;
-  stage.setPointerCapture(event.pointerId);
-  appState.grip.active = true;
-  appState.grip.anchor = point;
-  appState.grip.startPinch = point;
-  appState.grip.rawDrag = { x: 0, y: 0 };
-  appState.grip.maskCenter = center;
-  appState.grip.maskRadius = { x: width * 0.34, y: height * 0.28 };
-  appState.grip.effectRadius = clamp(Math.min(width, height) * 0.2, 110, 190);
-}
-
-function moveDemoPull(event) {
-  if (!demoMode || !appState.grip.active) return;
-  const point = stagePoint(event);
-  const dx = point.x - appState.grip.startPinch.x;
-  const dy = point.y - appState.grip.startPinch.y;
-  const maxPull = Math.min(getStageSize().width, getStageSize().height) * 0.42;
-  const length = Math.hypot(dx, dy);
-  const scale = length > maxPull ? maxPull / length : 1;
-  appState.grip.rawDrag = { x: dx * scale, y: dy * scale };
-}
-
-function endDemoPull(event) {
-  if (!demoMode || !appState.grip.active) return;
-  if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
-  releaseGrip();
-}
-
 async function startCamera() {
-  if (demoMode) return;
   if (!window.Hands || !window.Camera) {
     message.textContent = "手検出ライブラリを読み込めませんでした。ネットワーク接続を確認してください";
     return;
@@ -1148,22 +1037,9 @@ maskButton.addEventListener("click", () => {
   maskButton.textContent = appState.maskEnabled ? "塗り ON" : "塗り OFF";
 });
 
-demoButton.addEventListener("click", () => {
-  const nextUrl = new URL(window.location.href);
-  if (demoMode) nextUrl.searchParams.delete("demo");
-  else nextUrl.searchParams.set("demo", "1");
-  window.location.href = nextUrl.toString();
-});
-
-demoButton.classList.toggle("is-active", demoMode);
-demoButton.textContent = demoMode ? "カメラ" : "デモ";
 bindTuningSlider(stretchGainInput, stretchGainValue, "stretchGain");
 bindTuningSlider(tensionGainInput, tensionGainValue, "tensionGain");
 bindTuningSlider(widthGainInput, widthGainValue, "widthGain");
-stage.addEventListener("pointerdown", beginDemoPull);
-stage.addEventListener("pointermove", moveDemoPull);
-stage.addEventListener("pointerup", endDemoPull);
-stage.addEventListener("pointercancel", endDemoPull);
 window.addEventListener("resize", resizeCanvases);
 
 resizeCanvases();

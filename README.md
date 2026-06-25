@@ -25,10 +25,6 @@ Repository folder: `segmentation-illusion`
 画面左のメーターには、手検出モデルの設定（`HIGH`）とログインアカウント名が表示されます。
 アカウント表示を変更する場合は `http://localhost:8080/?account=your-name` のように開くと、その名前がブラウザに保存されます。
 
-## デモモード
-
-カメラなしで変形を確認する場合は `http://localhost:8080/?demo=1` を開き、中央の手をドラッグします。
-
 手の骨格は常に表示されます。画面右上の「塗り ON」で、手領域のセグメンテーション風の色塗りを切り替えられます。
 
 ## Git / Codex 作業ルール
@@ -249,3 +245,4 @@ drawGripGuide();
 - 2026-06-25: Created `stretch-tuning-sliders` to expose three realtime controls for the elastic overlay: stretch length, membrane tension, and membrane width.
 - 2026-06-25: Created `multiplayer-hand-pairs` from `stretch-tuning-sliders`: MediaPipe now tracks up to four hands, hand keys include the detection index to avoid left/right collisions, and multiple pinch pairs can stretch separate color membranes at the same time.
 - 2026-06-25: Promoted `multiplayer-hand-pairs` into `main`.
+- 2026-06-25: Removed demo mode completely from `main`: the demo button, `?demo=1` path, generated demo canvas, and pointer-drag demo handlers are gone.
