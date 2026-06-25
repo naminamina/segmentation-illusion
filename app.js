@@ -67,6 +67,8 @@ const appState = {
     pullerKey: null,
     targetKey: null,
     anchor: { x: 0, y: 0 },
+    attachIndex: 9,
+    attachOffset: { x: 0, y: 0 },
     startPinch: { x: 0, y: 0 },
     rawDrag: { x: 0, y: 0 },
     maskCenter: { x: 0, y: 0 },
@@ -441,6 +443,41 @@ function getVector(from, to) {
   };
 }
 
+function getNearestPointIndex(point, points) {
+  let bestIndex = 0;
+  let bestDistance = Infinity;
+  points.forEach((candidate, index) => {
+    const currentDistance = distance(point, candidate);
+    if (currentDistance < bestDistance) {
+      bestIndex = index;
+      bestDistance = currentDistance;
+    }
+  });
+  return bestIndex;
+}
+
+function attachGripToTarget(point, target) {
+  const attachIndex = getNearestPointIndex(point, target.points);
+  const attachPoint = target.points[attachIndex];
+  appState.grip.attachIndex = attachIndex;
+  appState.grip.attachOffset = {
+    x: point.x - attachPoint.x,
+    y: point.y - attachPoint.y,
+  };
+  appState.grip.anchor = point;
+}
+
+function getGripAnchorOnHand(hand) {
+  const attachPoint = hand.points[appState.grip.attachIndex] || hand.bounds.center;
+  const offsetLimit = Math.max(8, hand.palmScale * 0.14);
+  const offsetLength = Math.hypot(appState.grip.attachOffset.x, appState.grip.attachOffset.y);
+  const offsetScale = offsetLength > offsetLimit ? offsetLimit / offsetLength : 1;
+  return {
+    x: attachPoint.x + appState.grip.attachOffset.x * offsetScale,
+    y: attachPoint.y + appState.grip.attachOffset.y * offsetScale,
+  };
+}
+
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
@@ -515,13 +552,18 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
 function traceElasticPatch(origin, tip, startWidth, endWidth) {
   const vector = getVector(origin, tip);
   const { unit, normal, length } = vector;
+  const rootInset = Math.min(startWidth * 0.58, length * 0.18);
+  const root = {
+    x: origin.x - unit.x * rootInset,
+    y: origin.y - unit.y * rootInset,
+  };
   const startLeft = {
-    x: origin.x + normal.x * startWidth,
-    y: origin.y + normal.y * startWidth,
+    x: root.x + normal.x * startWidth,
+    y: root.y + normal.y * startWidth,
   };
   const startRight = {
-    x: origin.x - normal.x * startWidth,
-    y: origin.y - normal.y * startWidth,
+    x: root.x - normal.x * startWidth,
+    y: root.y - normal.y * startWidth,
   };
   const endLeft = {
     x: tip.x + normal.x * endWidth,
@@ -536,8 +578,8 @@ function traceElasticPatch(origin, tip, startWidth, endWidth) {
   overlay.beginPath();
   overlay.moveTo(startLeft.x, startLeft.y);
   overlay.bezierCurveTo(
-    origin.x + unit.x * controlLength + normal.x * startWidth * 0.36,
-    origin.y + unit.y * controlLength + normal.y * startWidth * 0.36,
+    root.x + unit.x * controlLength + normal.x * startWidth * 0.36,
+    root.y + unit.y * controlLength + normal.y * startWidth * 0.36,
     tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * 0.7,
     tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * 0.7,
     endLeft.x,
@@ -552,14 +594,14 @@ function traceElasticPatch(origin, tip, startWidth, endWidth) {
   overlay.bezierCurveTo(
     tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * 0.7,
     tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * 0.7,
-    origin.x + unit.x * controlLength - normal.x * startWidth * 0.36,
-    origin.y + unit.y * controlLength - normal.y * startWidth * 0.36,
+    root.x + unit.x * controlLength - normal.x * startWidth * 0.36,
+    root.y + unit.y * controlLength - normal.y * startWidth * 0.36,
     startRight.x,
     startRight.y,
   );
   overlay.quadraticCurveTo(
-    origin.x - unit.x * startWidth * 0.18,
-    origin.y - unit.y * startWidth * 0.18,
+    root.x - unit.x * startWidth * 0.18,
+    root.y - unit.y * startWidth * 0.18,
     startLeft.x,
     startLeft.y,
   );
@@ -571,8 +613,8 @@ function drawElasticMaskPull(hand) {
   const pullLength = Math.hypot(drag.x, drag.y);
   if (!appState.grip.active || hand.key !== appState.grip.targetKey || pullLength < 3) return;
 
-  const origin = appState.grip.anchor;
-  const tip = { x: origin.x + drag.x, y: origin.y + drag.y };
+  const origin = getGripAnchorOnHand(hand);
+  const tip = { x: appState.grip.anchor.x + drag.x, y: appState.grip.anchor.y + drag.y };
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
   const baseWidth = clamp(hand.palmScale * (0.18 + pullRatio * 0.18), 18, 58);
   const tipWidth = clamp(baseWidth * (0.58 - pullRatio * 0.18), 10, 34);
@@ -657,6 +699,7 @@ function updateGrip(hands) {
     const length = Math.hypot(dx, dy);
     const scale = length > maxPull ? maxPull / length : 1;
     appState.grip.rawDrag = { x: dx * scale, y: dy * scale };
+    appState.grip.anchor = getGripAnchorOnHand(target);
     updateMaskFromHand(target);
     return;
   }
@@ -679,7 +722,7 @@ function updateGrip(hands) {
   appState.grip.active = true;
   appState.grip.pullerKey = puller.key;
   appState.grip.targetKey = target.key;
-  appState.grip.anchor = { ...puller.pinch };
+  attachGripToTarget(puller.pinch, target);
   appState.grip.startPinch = { ...puller.pinch };
   appState.grip.rawDrag = { x: 0, y: 0 };
   appState.visualDrag = { x: 0, y: 0 };
@@ -748,7 +791,9 @@ function drawGripGuide() {
   const pullLength = Math.hypot(drag.x, drag.y);
   if (pullLength < 1 && !grip.active) return;
 
-  const tip = { x: grip.anchor.x + drag.x, y: grip.anchor.y + drag.y };
+  const target = appState.hands.find((hand) => hand.key === grip.targetKey);
+  const anchor = target ? getGripAnchorOnHand(target) : grip.anchor;
+  const tip = { x: anchor.x + drag.x, y: anchor.y + drag.y };
   overlay.save();
   overlay.lineCap = "round";
   overlay.shadowBlur = 18;
@@ -756,13 +801,13 @@ function drawGripGuide() {
   overlay.strokeStyle = "rgba(255, 143, 189, 0.92)";
   overlay.lineWidth = 2;
   overlay.beginPath();
-  overlay.moveTo(grip.anchor.x, grip.anchor.y);
+  overlay.moveTo(anchor.x, anchor.y);
   overlay.lineTo(tip.x, tip.y);
   overlay.stroke();
 
   overlay.shadowBlur = 0;
   overlay.beginPath();
-  overlay.arc(grip.anchor.x, grip.anchor.y, 13, 0, Math.PI * 2);
+  overlay.arc(anchor.x, anchor.y, 13, 0, Math.PI * 2);
   overlay.strokeStyle = "rgba(186, 255, 215, 0.92)";
   overlay.lineWidth = 2;
   overlay.stroke();
