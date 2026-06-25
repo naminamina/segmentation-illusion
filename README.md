@@ -76,6 +76,155 @@ main
             -> stretch-tuning-sliders
 ```
 
+## 実装メモ
+
+このメモは `stretch-tuning-sliders` ブランチの `app.js` を基準にしています。現在の最新実験では、重い画像セグメンテーションAIは使わず、MediaPipe Hands のランドマークから幾何的に「手っぽい塗り」と「伸びる色膜」を作っています。
+
+### ストレッチ計算
+
+つまんでいる点は、親指先 `4` と人差し指先 `8` の中点です。
+
+```js
+const pinch = {
+  x: (points[4].x + points[8].x) / 2,
+  y: (points[4].y + points[8].y) / 2,
+};
+```
+
+伸びる膜の先端 `tip` は、ターゲット手側の接地点 `contact` から、つまみ手の `pinch` 方向へ伸ばします。`伸び` スライダーは、この距離倍率 `stretchGain` です。
+
+```js
+function getGripTip(contact) {
+  const puller = appState.hands.find((hand) => hand.key === appState.grip.pullerKey);
+  if (puller) {
+    return {
+      x: contact.x + (puller.pinch.x - contact.x) * appState.tuning.stretchGain,
+      y: contact.y + (puller.pinch.y - contact.y) * appState.tuning.stretchGain,
+    };
+  }
+  return {
+    x: contact.x + appState.visualDrag.x * appState.tuning.stretchGain,
+    y: contact.y + appState.visualDrag.y * appState.tuning.stretchGain,
+  };
+}
+```
+
+表示用の `STRETCH` は、接地点から先端までの距離 `pullLength` を `effectRadius` で割って、`1.00x` から増える値にしています。
+
+```js
+const pullLength =
+  appState.grip.active && contact
+    ? distance(contact, getGripTip(contact))
+    : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
+const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
+```
+
+膜そのものは、根元2点、接地点、先端幅からベジェ曲線で描きます。`張り` スライダーは曲線の制御点と先端の締まり方に効きます。
+
+```js
+const controlLength = Math.max(24, length * (0.28 + tension * 0.14));
+const rootPull = 0.16 + tension * 0.08;
+const tipPull = 0.54 + tension * 0.16;
+
+overlay.bezierCurveTo(
+  origin.x + unit.x * controlLength + normal.x * startWidth * rootPull,
+  origin.y + unit.y * controlLength + normal.y * startWidth * rootPull,
+  tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * tipPull,
+  tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * tipPull,
+  endLeft.x,
+  endLeft.y,
+);
+```
+
+`太さ` スライダーは根元の幅 `baseWidth` に掛けています。先端幅 `tipWidth` は、引っ張り量 `pullRatio` と `張り` に応じて少し細くなります。
+
+```js
+const tension = appState.tuning.tensionGain;
+const widthGain = appState.tuning.widthGain;
+const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
+const baseWidth = clamp(distance(base.left, base.right) * 0.55 * widthGain, 16, 64);
+const tipWidth = clamp(
+  baseWidth * (0.66 - tension * 0.08 - pullRatio * (0.1 + tension * 0.08)),
+  8,
+  38,
+);
+```
+
+スライダーは `input` イベントで `appState.tuning` を直接更新します。再描画ループが常にこの値を読むので、リアルタイムに反映されます。
+
+```js
+function bindTuningSlider(input, output, key) {
+  const update = () => {
+    const value = Number(input.value);
+    appState.tuning[key] = value;
+    output.value = `${value.toFixed(2)}x`;
+  };
+  input.addEventListener("input", update);
+  update();
+}
+```
+
+### 手領域塗り
+
+手の領域塗りは本物のセグメンテーションマスクではありません。MediaPipe Hands の21点ランドマークから凸包 `hull` を作り、それを少し外側に広げたポリゴンを塗っています。
+
+```js
+const points = landmarks.map(toScreenPoint);
+const hull = convexHull(points);
+const expandedHull = expandPolygon(
+  hand.hull,
+  hand.bounds.center,
+  clamp(hand.palmScale * 0.14, 12, 34),
+);
+```
+
+まず広げた凸包をシアンで塗ります。これが手のひら全体のベースになります。
+
+```js
+overlay.beginPath();
+expandedHull.forEach((point, index) => {
+  if (index === 0) overlay.moveTo(point.x, point.y);
+  else overlay.lineTo(point.x, point.y);
+});
+overlay.closePath();
+overlay.fill();
+```
+
+そのままだと指の隙間や細い指先が弱いので、骨格線を太いストロークでなぞって指の領域を足しています。
+
+```js
+overlay.lineWidth = Math.max(fingerWidth, palmWidth * 0.24);
+for (const [start, end] of handConnections) {
+  overlay.beginPath();
+  overlay.moveTo(hand.points[start].x, hand.points[start].y);
+  overlay.lineTo(hand.points[end].x, hand.points[end].y);
+  overlay.stroke();
+}
+```
+
+さらに主要な関節点だけ円で塗り足して、指先や関節まわりが途切れにくいようにしています。軽量化のため、全21点ではなく `skeletonJointIndices` だけを使います。
+
+```js
+for (const pointIndex of skeletonJointIndices) {
+  const point = hand.points[pointIndex];
+  overlay.beginPath();
+  overlay.arc(point.x, point.y, jointRadius, 0, Math.PI * 2);
+  overlay.fill();
+}
+```
+
+描画順は、先に手領域塗り、その上に骨格、最後にグリップガイドです。
+
+```js
+for (const hand of appState.hands) {
+  drawHandMask(hand, hand.key === appState.grip.targetKey);
+}
+for (const hand of appState.hands) {
+  drawHand(hand, color, isTarget);
+}
+drawGripGuide();
+```
+
 ## 変更記録
 
 - Project folder was renamed from `skin-pull-stretch` to `segmentation-illusion`.
@@ -86,3 +235,4 @@ main
 - 2026-06-25: Switched from `align-pinch-tip-overlay` back to `main` after committing the experiment, then added this branch map so each experiment can be identified from the main README.
 - 2026-06-25: Updated the `align-pinch-tip-overlay` branch entry after simplifying the HUD to stretch-only and adding the no-hand prompt.
 - 2026-06-25: Added `stretch-tuning-sliders` to the branch map after committing realtime controls for stretch length, membrane tension, and membrane width.
+- 2026-06-25: Added implementation notes for the stretch calculation and landmark-based hand-region fill, including concrete code snippets from `stretch-tuning-sliders`.
