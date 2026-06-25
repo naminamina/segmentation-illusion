@@ -68,6 +68,7 @@ const appState = {
     targetKey: null,
     anchor: { x: 0, y: 0 },
     attachIndex: 9,
+    baseIndices: [5, 9],
     attachOffset: { x: 0, y: 0 },
     startPinch: { x: 0, y: 0 },
     rawDrag: { x: 0, y: 0 },
@@ -456,10 +457,28 @@ function getNearestPointIndex(point, points) {
   return bestIndex;
 }
 
+function getNearestPointPair(point, points, minimumDistance) {
+  const sorted = points
+    .map((candidate, index) => ({
+      index,
+      distance: distance(point, candidate),
+    }))
+    .sort((a, b) => a.distance - b.distance);
+  const first = sorted[0]?.index ?? 0;
+  const second =
+    sorted.find((candidate) => distance(points[first], points[candidate.index]) >= minimumDistance)
+      ?.index ??
+    sorted[1]?.index ??
+    first;
+  return [first, second];
+}
+
 function attachGripToTarget(point, target) {
   const attachIndex = getNearestPointIndex(point, target.points);
   const attachPoint = target.points[attachIndex];
+  const baseIndices = getNearestPointPair(point, target.points, Math.max(12, target.palmScale * 0.16));
   appState.grip.attachIndex = attachIndex;
+  appState.grip.baseIndices = baseIndices;
   appState.grip.attachOffset = {
     x: point.x - attachPoint.x,
     y: point.y - attachPoint.y,
@@ -476,6 +495,18 @@ function getGripAnchorOnHand(hand) {
     x: attachPoint.x + appState.grip.attachOffset.x * offsetScale,
     y: attachPoint.y + appState.grip.attachOffset.y * offsetScale,
   };
+}
+
+function getGripBaseOnHand(hand, tip) {
+  const contact = getGripAnchorOnHand(hand);
+  const vector = getVector(contact, tip);
+  const basePoints = appState.grip.baseIndices.map((index) => hand.points[index] || contact);
+  const [a, b] = basePoints;
+  const aSide = (a.x - contact.x) * vector.normal.x + (a.y - contact.y) * vector.normal.y;
+  const bSide = (b.x - contact.x) * vector.normal.x + (b.y - contact.y) * vector.normal.y;
+  const left = aSide >= bSide ? a : b;
+  const right = aSide >= bSide ? b : a;
+  return { left, contact, right };
 }
 
 function describeHand(landmarks, handedness, index) {
@@ -549,22 +580,13 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
   overlay.restore();
 }
 
-function traceElasticPatch(origin, tip, startWidth, endWidth) {
+function traceElasticPatch(base, tip, endWidth) {
+  const origin = base.contact;
   const vector = getVector(origin, tip);
   const { unit, normal, length } = vector;
-  const rootInset = Math.min(startWidth * 0.58, length * 0.18);
-  const root = {
-    x: origin.x - unit.x * rootInset,
-    y: origin.y - unit.y * rootInset,
-  };
-  const startLeft = {
-    x: root.x + normal.x * startWidth,
-    y: root.y + normal.y * startWidth,
-  };
-  const startRight = {
-    x: root.x - normal.x * startWidth,
-    y: root.y - normal.y * startWidth,
-  };
+  const startLeft = base.left;
+  const startRight = base.right;
+  const startWidth = Math.max(10, distance(startLeft, startRight) * 0.5);
   const endLeft = {
     x: tip.x + normal.x * endWidth,
     y: tip.y + normal.y * endWidth,
@@ -578,8 +600,8 @@ function traceElasticPatch(origin, tip, startWidth, endWidth) {
   overlay.beginPath();
   overlay.moveTo(startLeft.x, startLeft.y);
   overlay.bezierCurveTo(
-    root.x + unit.x * controlLength + normal.x * startWidth * 0.36,
-    root.y + unit.y * controlLength + normal.y * startWidth * 0.36,
+    origin.x + unit.x * controlLength + normal.x * startWidth * 0.24,
+    origin.y + unit.y * controlLength + normal.y * startWidth * 0.24,
     tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * 0.7,
     tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * 0.7,
     endLeft.x,
@@ -594,17 +616,13 @@ function traceElasticPatch(origin, tip, startWidth, endWidth) {
   overlay.bezierCurveTo(
     tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * 0.7,
     tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * 0.7,
-    root.x + unit.x * controlLength - normal.x * startWidth * 0.36,
-    root.y + unit.y * controlLength - normal.y * startWidth * 0.36,
+    origin.x + unit.x * controlLength - normal.x * startWidth * 0.24,
+    origin.y + unit.y * controlLength - normal.y * startWidth * 0.24,
     startRight.x,
     startRight.y,
   );
-  overlay.quadraticCurveTo(
-    root.x - unit.x * startWidth * 0.18,
-    root.y - unit.y * startWidth * 0.18,
-    startLeft.x,
-    startLeft.y,
-  );
+  overlay.lineTo(origin.x, origin.y);
+  overlay.lineTo(startLeft.x, startLeft.y);
   overlay.closePath();
 }
 
@@ -613,19 +631,20 @@ function drawElasticMaskPull(hand) {
   const pullLength = Math.hypot(drag.x, drag.y);
   if (!appState.grip.active || hand.key !== appState.grip.targetKey || pullLength < 3) return;
 
-  const origin = getGripAnchorOnHand(hand);
-  const tip = { x: appState.grip.anchor.x + drag.x, y: appState.grip.anchor.y + drag.y };
+  const contact = getGripAnchorOnHand(hand);
+  const tip = { x: contact.x + drag.x, y: contact.y + drag.y };
+  const base = getGripBaseOnHand(hand, tip);
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
-  const baseWidth = clamp(hand.palmScale * (0.18 + pullRatio * 0.18), 18, 58);
+  const baseWidth = clamp(distance(base.left, base.right) * 0.55, 16, 58);
   const tipWidth = clamp(baseWidth * (0.58 - pullRatio * 0.18), 10, 34);
-  const gradient = overlay.createLinearGradient(origin.x, origin.y, tip.x, tip.y);
+  const gradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
   gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
   gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
   gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
 
   overlay.save();
   overlay.fillStyle = gradient;
-  traceElasticPatch(origin, tip, baseWidth, tipWidth);
+  traceElasticPatch(base, tip, tipWidth);
   overlay.fill();
   overlay.restore();
 
@@ -635,10 +654,10 @@ function drawElasticMaskPull(hand) {
   overlay.strokeStyle = "rgba(223, 255, 234, 0.55)";
   overlay.lineWidth = clamp(baseWidth * 0.18, 3, 8);
   overlay.beginPath();
-  overlay.moveTo(origin.x, origin.y);
+  overlay.moveTo(base.contact.x, base.contact.y);
   overlay.quadraticCurveTo(
-    origin.x + drag.x * 0.48,
-    origin.y + drag.y * 0.48 - pullLength * 0.02,
+    base.contact.x + drag.x * 0.48,
+    base.contact.y + drag.y * 0.48 - pullLength * 0.02,
     tip.x,
     tip.y,
   );

@@ -57,3 +57,4 @@ Repository folder: `segmentation-illusion`
 - 2026-06-25: Reworked the pull effect from repeated full-hand mask trails into a localized elastic patch from the pinch contact point, reducing draw work and making the color behave more like rubber.
 - 2026-06-25: Created `performance-lighten-overlay` to reduce runtime cost: disabled canvas blur, switched MediaPipe Hands to FAST (`modelComplexity: 0`), lowered camera input to 960x540, and reduced joint-dot drawing to wrist and fingertips.
 - 2026-06-25: Created `elastic-anchor-overlay` so the stretched color membrane stays embedded in the detected hand region: the base is attached to the nearest target-hand landmark and the two root corners are inset into the hand.
+- 2026-06-25: Created `landmark-root-triangle-overlay` so the stretch root is explicitly formed from two target-hand landmarks plus the pinch contact point.
