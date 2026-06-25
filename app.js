@@ -45,6 +45,14 @@ const handConnections = [
   [19, 20],
   [0, 17],
 ];
+const handMaskStyle = {
+  fill: "#19e6ff",
+  edge: "#dfffea",
+  baseAlpha: 0.38,
+  targetAlpha: 0.46,
+  glowAlpha: 0.16,
+  glowBlur: 5,
+};
 
 const appState = {
   hands: [],
@@ -419,6 +427,19 @@ function expandPolygon(points, center, amount) {
   });
 }
 
+function getVector(from, to) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy) || 1;
+  return {
+    x: dx,
+    y: dy,
+    length,
+    unit: { x: dx / length, y: dy / length },
+    normal: { x: -dy / length, y: dx / length },
+  };
+}
+
 function describeHand(landmarks, handedness, index) {
   const points = landmarks.map(toScreenPoint);
   const label = handedness?.label?.toLowerCase() || `hand-${index}`;
@@ -447,7 +468,7 @@ function describeHand(landmarks, handedness, index) {
   };
 }
 
-function drawMaskShape(hand, alpha, blur = 0) {
+function drawEstimatedHandFill(hand, alpha, blur = 0) {
   const expandedHull = expandPolygon(
     hand.hull,
     hand.bounds.center,
@@ -460,8 +481,8 @@ function drawMaskShape(hand, alpha, blur = 0) {
   overlay.save();
   overlay.globalAlpha = alpha;
   overlay.filter = blur ? `blur(${blur}px)` : "none";
-  overlay.fillStyle = "#19e6ff";
-  overlay.strokeStyle = "#19e6ff";
+  overlay.fillStyle = handMaskStyle.fill;
+  overlay.strokeStyle = handMaskStyle.fill;
   overlay.lineCap = "round";
   overlay.lineJoin = "round";
 
@@ -489,39 +510,117 @@ function drawMaskShape(hand, alpha, blur = 0) {
   overlay.restore();
 }
 
-function drawStretchedMaskTrail(hand) {
+function traceElasticPatch(origin, tip, startWidth, endWidth) {
+  const vector = getVector(origin, tip);
+  const { unit, normal, length } = vector;
+  const startLeft = {
+    x: origin.x + normal.x * startWidth,
+    y: origin.y + normal.y * startWidth,
+  };
+  const startRight = {
+    x: origin.x - normal.x * startWidth,
+    y: origin.y - normal.y * startWidth,
+  };
+  const endLeft = {
+    x: tip.x + normal.x * endWidth,
+    y: tip.y + normal.y * endWidth,
+  };
+  const endRight = {
+    x: tip.x - normal.x * endWidth,
+    y: tip.y - normal.y * endWidth,
+  };
+  const controlLength = Math.max(24, length * 0.42);
+
+  overlay.beginPath();
+  overlay.moveTo(startLeft.x, startLeft.y);
+  overlay.bezierCurveTo(
+    origin.x + unit.x * controlLength + normal.x * startWidth * 0.36,
+    origin.y + unit.y * controlLength + normal.y * startWidth * 0.36,
+    tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * 0.7,
+    tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * 0.7,
+    endLeft.x,
+    endLeft.y,
+  );
+  overlay.quadraticCurveTo(
+    tip.x + unit.x * endWidth * 0.28,
+    tip.y + unit.y * endWidth * 0.28,
+    endRight.x,
+    endRight.y,
+  );
+  overlay.bezierCurveTo(
+    tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * 0.7,
+    tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * 0.7,
+    origin.x + unit.x * controlLength - normal.x * startWidth * 0.36,
+    origin.y + unit.y * controlLength - normal.y * startWidth * 0.36,
+    startRight.x,
+    startRight.y,
+  );
+  overlay.quadraticCurveTo(
+    origin.x - unit.x * startWidth * 0.18,
+    origin.y - unit.y * startWidth * 0.18,
+    startLeft.x,
+    startLeft.y,
+  );
+  overlay.closePath();
+}
+
+function drawElasticMaskPull(hand) {
   const drag = appState.visualDrag;
   const pullLength = Math.hypot(drag.x, drag.y);
   if (!appState.grip.active || hand.key !== appState.grip.targetKey || pullLength < 3) return;
 
-  const steps = clamp(Math.ceil(pullLength / 16), 5, 22);
-  for (let index = steps; index >= 1; index -= 1) {
-    const t = index / steps;
-    const ease = 1 - (1 - t) * (1 - t);
-    const alpha = (0.2 + 0.24 * t) * (1 - t * 0.28);
-    const blur = 10 - t * 4;
+  const origin = appState.grip.anchor;
+  const tip = { x: origin.x + drag.x, y: origin.y + drag.y };
+  const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
+  const baseWidth = clamp(hand.palmScale * (0.18 + pullRatio * 0.18), 18, 58);
+  const tipWidth = clamp(baseWidth * (0.58 - pullRatio * 0.18), 10, 34);
+  const gradient = overlay.createLinearGradient(origin.x, origin.y, tip.x, tip.y);
+  gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
+  gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
+  gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
 
-    overlay.save();
-    overlay.translate(drag.x * ease, drag.y * ease);
-    overlay.translate(hand.bounds.center.x, hand.bounds.center.y);
-    overlay.scale(1 + t * 0.035, 1 + t * 0.035);
-    overlay.translate(-hand.bounds.center.x, -hand.bounds.center.y);
-    drawMaskShape(hand, alpha, blur);
-    overlay.restore();
-  }
+  overlay.save();
+  overlay.filter = "blur(9px)";
+  overlay.globalAlpha = 0.34;
+  overlay.fillStyle = handMaskStyle.fill;
+  traceElasticPatch(origin, tip, baseWidth * 1.2, tipWidth * 1.2);
+  overlay.fill();
+  overlay.restore();
+
+  overlay.save();
+  overlay.fillStyle = gradient;
+  traceElasticPatch(origin, tip, baseWidth, tipWidth);
+  overlay.fill();
+  overlay.restore();
+
+  overlay.save();
+  overlay.lineCap = "round";
+  overlay.globalAlpha = 0.58;
+  overlay.strokeStyle = "rgba(223, 255, 234, 0.55)";
+  overlay.lineWidth = clamp(baseWidth * 0.18, 3, 8);
+  overlay.beginPath();
+  overlay.moveTo(origin.x, origin.y);
+  overlay.quadraticCurveTo(
+    origin.x + drag.x * 0.48,
+    origin.y + drag.y * 0.48 - pullLength * 0.02,
+    tip.x,
+    tip.y,
+  );
+  overlay.stroke();
+  overlay.restore();
 }
 
 function drawHandMask(hand, emphasized) {
   if (!appState.maskEnabled) return;
-  drawStretchedMaskTrail(hand);
-  drawMaskShape(hand, emphasized ? 0.28 : 0.2, 7);
-  drawMaskShape(hand, emphasized ? 0.5 : 0.42, 0);
+  drawElasticMaskPull(hand);
+  drawEstimatedHandFill(hand, emphasized ? handMaskStyle.glowAlpha + 0.06 : handMaskStyle.glowAlpha, handMaskStyle.glowBlur);
+  drawEstimatedHandFill(hand, emphasized ? handMaskStyle.targetAlpha : handMaskStyle.baseAlpha, 0);
 
   overlay.save();
   overlay.globalAlpha = emphasized ? 0.32 : 0.22;
   overlay.setLineDash([8, 7]);
   overlay.lineWidth = 1.5;
-  overlay.strokeStyle = "#dfffea";
+  overlay.strokeStyle = handMaskStyle.edge;
   overlay.beginPath();
   hand.hull.forEach((point, index) => {
     if (index === 0) overlay.moveTo(point.x, point.y);
