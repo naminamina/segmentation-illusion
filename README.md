@@ -246,3 +246,4 @@ drawGripGuide();
 - 2026-06-25: Created `multiplayer-hand-pairs` from `stretch-tuning-sliders`: MediaPipe now tracks up to four hands, hand keys include the detection index to avoid left/right collisions, and multiple pinch pairs can stretch separate color membranes at the same time.
 - 2026-06-25: Promoted `multiplayer-hand-pairs` into `main`.
 - 2026-06-25: Removed demo mode completely from `main`: the demo button, `?demo=1` path, generated demo canvas, and pointer-drag demo handlers are gone.
+- 2026-06-25: Simplified the guide copy: removed the intermediate "もう片方の手" prompt and now shows "手の甲をつまんで伸ばしてみよう" once any hand is visible.

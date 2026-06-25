@@ -947,15 +947,13 @@ function updateInterface() {
 
   if (appState.hands.length === 0) {
     message.textContent = "手をかざしてみよう";
-  } else if (appState.hands.length < 2) {
-    message.textContent = "もう片方の手も画面に入れてください";
   } else if (activeGripCount > 0) {
     message.textContent =
       activeGripCount > 1
         ? `${activeGripCount}組で同時に引っ張っています。指を離すと戻ります`
         : "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
   } else {
-    message.textContent = "それぞれ親指と人差し指で、近くの手の皮膚をつまんでください";
+    message.textContent = "手の甲をつまんで伸ばしてみよう";
   }
 }
 
