@@ -268,24 +268,33 @@ button {
 }
 
 .guide {
-  display: flex;
-  right: 26px;
-  bottom: 24px;
-  left: 26px;
+  display: none;
+  right: auto;
+  bottom: 30px;
+  left: 50%;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   min-height: 42px;
+  min-width: min(420px, calc(100% - 48px));
   border: 1px solid rgba(225, 255, 239, 0.15);
   border-radius: 999px;
   background: rgba(8, 12, 13, 0.56);
   padding: 10px 16px;
+  transform: translateX(-50%);
   backdrop-filter: blur(18px);
+}
+
+.stage.is-guide-visible .guide {
+  display: flex;
 }
 
 .guide p {
   margin: 0;
-  color: rgba(245, 241, 232, 0.78);
-  font-size: clamp(11px, 1.15vw, 13px);
+  color: #f5f1e8;
+  font-size: clamp(18px, 3vw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
   line-height: 1.4;
 }
 
@@ -308,23 +317,7 @@ button {
   box-shadow: 0 0 14px rgba(255, 95, 168, 0.88);
 }
 
-.stage.is-looking-for-hands .guide {
-  right: auto;
-  bottom: 30px;
-  left: 50%;
-  min-width: min(360px, calc(100% - 48px));
-  justify-content: center;
-  transform: translateX(-50%);
-}
-
-.stage.is-looking-for-hands .guide p {
-  color: #f5f1e8;
-  font-size: clamp(18px, 3vw, 28px);
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.stage.is-looking-for-hands .guide__dot {
+.stage.is-guide-visible .guide__dot {
   width: 9px;
   height: 9px;
 }
@@ -357,9 +350,8 @@ button {
   }
 
   .guide {
-    right: 16px;
     bottom: 16px;
-    left: 16px;
+    min-width: min(420px, calc(100% - 32px));
     border-radius: 15px;
   }
 

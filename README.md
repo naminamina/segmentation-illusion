@@ -248,3 +248,4 @@ drawGripGuide();
 - 2026-06-25: Simplified the guide copy: removed the intermediate "もう片方の手" prompt and now shows "手の甲をつまんで伸ばしてみよう" once any hand is visible.
 - 2026-06-25: Moved the `STRETCH` value into the tuning panel under the sliders and removed the separate left-side meter UI.
 - 2026-06-25: Changed the paint toggle behavior: `塗り OFF` keeps the previous translucent overlay with landmarks, while `塗り ON` renders opaque blue hand and stretch shapes without landmarks.
+- 2026-06-25: Removed the persistent bottom guide bar. The centered prompt bar is now the only guide UI, showing either "手をかざしてみよう" or "手の甲をつまんで伸ばしてみよう" and hiding while stretched.

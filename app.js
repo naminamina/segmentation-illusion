@@ -933,15 +933,12 @@ function updateInterface() {
 
   stateDot.classList.toggle("is-ready", !appState.grip.active && appState.hands.length >= 2);
   stateDot.classList.toggle("is-grabbed", activeGripCount > 0);
-  stage.classList.toggle("is-looking-for-hands", appState.hands.length === 0);
+  stage.classList.toggle("is-guide-visible", activeGripCount === 0);
 
   if (appState.hands.length === 0) {
     message.textContent = "手をかざしてみよう";
   } else if (activeGripCount > 0) {
-    message.textContent =
-      activeGripCount > 1
-        ? `${activeGripCount}組で同時に引っ張っています。指を離すと戻ります`
-        : "つまんだ指を動かすと手の色膜が伸びます。指を離すと戻ります";
+    message.textContent = "";
   } else {
     message.textContent = "手の甲をつまんで伸ばしてみよう";
   }
