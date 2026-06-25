@@ -18,8 +18,8 @@ const stretchValue = document.querySelector("#stretchValue");
 const query = new URLSearchParams(window.location.search);
 const demoMode = query.get("demo") === "1";
 const handModel = {
-  label: "HIGH",
-  complexity: 1,
+  label: "FAST",
+  complexity: 0,
 };
 const accountName = getAccountName();
 const handConnections = [
@@ -48,11 +48,12 @@ const handConnections = [
 const handMaskStyle = {
   fill: "#19e6ff",
   edge: "#dfffea",
-  baseAlpha: 0.38,
-  targetAlpha: 0.46,
-  glowAlpha: 0.16,
-  glowBlur: 5,
+  baseAlpha: 0.32,
+  targetAlpha: 0.4,
+  glowAlpha: 0,
+  glowBlur: 0,
 };
+const skeletonJointIndices = [0, 4, 8, 12, 16, 20];
 
 const appState = {
   hands: [],
@@ -476,11 +477,11 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
   );
   const palmWidth = distance(hand.points[5], hand.points[17]);
   const fingerWidth = clamp(hand.palmScale * 0.19, 17, 44);
-  const jointRadius = fingerWidth * 0.52;
+  const jointRadius = fingerWidth * 0.42;
 
   overlay.save();
   overlay.globalAlpha = alpha;
-  overlay.filter = blur ? `blur(${blur}px)` : "none";
+  void blur;
   overlay.fillStyle = handMaskStyle.fill;
   overlay.strokeStyle = handMaskStyle.fill;
   overlay.lineCap = "round";
@@ -502,7 +503,8 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
     overlay.stroke();
   }
 
-  for (const point of hand.points) {
+  for (const pointIndex of skeletonJointIndices) {
+    const point = hand.points[pointIndex];
     overlay.beginPath();
     overlay.arc(point.x, point.y, jointRadius, 0, Math.PI * 2);
     overlay.fill();
@@ -580,14 +582,6 @@ function drawElasticMaskPull(hand) {
   gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
 
   overlay.save();
-  overlay.filter = "blur(9px)";
-  overlay.globalAlpha = 0.34;
-  overlay.fillStyle = handMaskStyle.fill;
-  traceElasticPatch(origin, tip, baseWidth * 1.2, tipWidth * 1.2);
-  overlay.fill();
-  overlay.restore();
-
-  overlay.save();
   overlay.fillStyle = gradient;
   traceElasticPatch(origin, tip, baseWidth, tipWidth);
   overlay.fill();
@@ -613,7 +607,6 @@ function drawElasticMaskPull(hand) {
 function drawHandMask(hand, emphasized) {
   if (!appState.maskEnabled) return;
   drawElasticMaskPull(hand);
-  drawEstimatedHandFill(hand, emphasized ? handMaskStyle.glowAlpha + 0.06 : handMaskStyle.glowAlpha, handMaskStyle.glowBlur);
   drawEstimatedHandFill(hand, emphasized ? handMaskStyle.targetAlpha : handMaskStyle.baseAlpha, 0);
 
   overlay.save();
@@ -716,9 +709,10 @@ function drawHand(hand, color, emphasized) {
     overlay.stroke();
   }
 
-  for (const point of hand.points) {
+  for (const pointIndex of skeletonJointIndices) {
+    const point = hand.points[pointIndex];
     overlay.beginPath();
-    overlay.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
+    overlay.arc(point.x, point.y, 3, 0, Math.PI * 2);
     overlay.fillStyle = color;
     overlay.fill();
   }
@@ -979,8 +973,8 @@ async function startCamera() {
     onFrame: async () => {
       await hands.send({ image: video });
     },
-    width: 1280,
-    height: 720,
+    width: 960,
+    height: 540,
   });
   await camera.start();
 }
