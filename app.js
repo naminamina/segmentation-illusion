@@ -14,6 +14,12 @@ const gripValue = document.querySelector("#gripValue");
 const pullValue = document.querySelector("#pullValue");
 const pullBar = document.querySelector("#pullBar");
 const stretchValue = document.querySelector("#stretchValue");
+const stretchGainInput = document.querySelector("#stretchGain");
+const tensionGainInput = document.querySelector("#tensionGain");
+const widthGainInput = document.querySelector("#widthGain");
+const stretchGainValue = document.querySelector("#stretchGainValue");
+const tensionGainValue = document.querySelector("#tensionGainValue");
+const widthGainValue = document.querySelector("#widthGainValue");
 
 const query = new URLSearchParams(window.location.search);
 const demoMode = query.get("demo") === "1";
@@ -61,6 +67,11 @@ const appState = {
   sourceReady: false,
   demoTextureUploaded: false,
   visualDrag: { x: 0, y: 0 },
+  tuning: {
+    stretchGain: 1,
+    tensionGain: 1,
+    widthGain: 1,
+  },
   lastTime: performance.now(),
   grip: {
     active: false,
@@ -511,10 +522,15 @@ function getGripBaseOnHand(hand, tip) {
 
 function getGripTip(contact) {
   const puller = appState.hands.find((hand) => hand.key === appState.grip.pullerKey);
-  if (puller) return puller.pinch;
+  if (puller) {
+    return {
+      x: contact.x + (puller.pinch.x - contact.x) * appState.tuning.stretchGain,
+      y: contact.y + (puller.pinch.y - contact.y) * appState.tuning.stretchGain,
+    };
+  }
   return {
-    x: contact.x + appState.visualDrag.x,
-    y: contact.y + appState.visualDrag.y,
+    x: contact.x + appState.visualDrag.x * appState.tuning.stretchGain,
+    y: contact.y + appState.visualDrag.y * appState.tuning.stretchGain,
   };
 }
 
@@ -589,7 +605,7 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
   overlay.restore();
 }
 
-function traceElasticPatch(base, tip, endWidth) {
+function traceElasticPatch(base, tip, endWidth, tension) {
   const origin = base.contact;
   const vector = getVector(origin, tip);
   const { unit, normal, length } = vector;
@@ -604,15 +620,17 @@ function traceElasticPatch(base, tip, endWidth) {
     x: tip.x - normal.x * endWidth,
     y: tip.y - normal.y * endWidth,
   };
-  const controlLength = Math.max(24, length * 0.42);
+  const controlLength = Math.max(24, length * (0.28 + tension * 0.14));
+  const rootPull = 0.16 + tension * 0.08;
+  const tipPull = 0.54 + tension * 0.16;
 
   overlay.beginPath();
   overlay.moveTo(startLeft.x, startLeft.y);
   overlay.bezierCurveTo(
-    origin.x + unit.x * controlLength + normal.x * startWidth * 0.24,
-    origin.y + unit.y * controlLength + normal.y * startWidth * 0.24,
-    tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * 0.7,
-    tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * 0.7,
+    origin.x + unit.x * controlLength + normal.x * startWidth * rootPull,
+    origin.y + unit.y * controlLength + normal.y * startWidth * rootPull,
+    tip.x - unit.x * controlLength * 0.46 + normal.x * endWidth * tipPull,
+    tip.y - unit.y * controlLength * 0.46 + normal.y * endWidth * tipPull,
     endLeft.x,
     endLeft.y,
   );
@@ -623,10 +641,10 @@ function traceElasticPatch(base, tip, endWidth) {
     endRight.y,
   );
   overlay.bezierCurveTo(
-    tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * 0.7,
-    tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * 0.7,
-    origin.x + unit.x * controlLength - normal.x * startWidth * 0.24,
-    origin.y + unit.y * controlLength - normal.y * startWidth * 0.24,
+    tip.x - unit.x * controlLength * 0.46 - normal.x * endWidth * tipPull,
+    tip.y - unit.y * controlLength * 0.46 - normal.y * endWidth * tipPull,
+    origin.x + unit.x * controlLength - normal.x * startWidth * rootPull,
+    origin.y + unit.y * controlLength - normal.y * startWidth * rootPull,
     startRight.x,
     startRight.y,
   );
@@ -645,9 +663,11 @@ function drawElasticMaskPull(hand) {
   if (pullLength < 3) return;
 
   const base = getGripBaseOnHand(hand, tip);
+  const tension = appState.tuning.tensionGain;
+  const widthGain = appState.tuning.widthGain;
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
-  const baseWidth = clamp(distance(base.left, base.right) * 0.55, 16, 58);
-  const tipWidth = clamp(baseWidth * (0.58 - pullRatio * 0.18), 10, 34);
+  const baseWidth = clamp(distance(base.left, base.right) * 0.55 * widthGain, 16, 64);
+  const tipWidth = clamp(baseWidth * (0.66 - tension * 0.08 - pullRatio * (0.1 + tension * 0.08)), 8, 38);
   const gradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
   gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
   gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
@@ -655,7 +675,7 @@ function drawElasticMaskPull(hand) {
 
   overlay.save();
   overlay.fillStyle = gradient;
-  traceElasticPatch(base, tip, tipWidth);
+  traceElasticPatch(base, tip, tipWidth, tension);
   overlay.fill();
   overlay.restore();
 
@@ -869,7 +889,12 @@ function drawOverlay() {
 }
 
 function updateInterface() {
-  const pullLength = Math.hypot(appState.visualDrag.x, appState.visualDrag.y);
+  const target = appState.hands.find((hand) => hand.key === appState.grip.targetKey);
+  const contact = target ? getGripAnchorOnHand(target) : null;
+  const pullLength =
+    appState.grip.active && contact
+      ? distance(contact, getGripTip(contact))
+      : Math.hypot(appState.visualDrag.x, appState.visualDrag.y) * appState.tuning.stretchGain;
   const stretch = 1 + pullLength / Math.max(100, appState.grip.effectRadius * 1.08);
   trackingValue.textContent = demoMode ? "DEMO" : `${appState.hands.length} HANDS`;
   modelValue.textContent = appState.maskEnabled ? `${handModel.label}+MASK` : handModel.label;
@@ -1056,6 +1081,20 @@ async function startCamera() {
   await camera.start();
 }
 
+function formatGain(value) {
+  return `${Number(value).toFixed(2)}x`;
+}
+
+function bindTuningSlider(input, output, key) {
+  const update = () => {
+    const value = Number(input.value);
+    appState.tuning[key] = value;
+    output.value = formatGain(value);
+  };
+  input.addEventListener("input", update);
+  update();
+}
+
 maskButton.addEventListener("click", () => {
   appState.maskEnabled = !appState.maskEnabled;
   maskButton.classList.toggle("is-active", appState.maskEnabled);
@@ -1071,6 +1110,9 @@ demoButton.addEventListener("click", () => {
 
 demoButton.classList.toggle("is-active", demoMode);
 demoButton.textContent = demoMode ? "カメラ" : "デモ";
+bindTuningSlider(stretchGainInput, stretchGainValue, "stretchGain");
+bindTuningSlider(tensionGainInput, tensionGainValue, "tensionGain");
+bindTuningSlider(widthGainInput, widthGainValue, "widthGain");
 stage.addEventListener("pointerdown", beginDemoPull);
 stage.addEventListener("pointermove", moveDemoPull);
 stage.addEventListener("pointerup", endDemoPull);

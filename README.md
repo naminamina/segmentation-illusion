@@ -60,3 +60,4 @@ Repository folder: `segmentation-illusion`
 - 2026-06-25: Created `landmark-root-triangle-overlay` so the stretch root is explicitly formed from two target-hand landmarks plus the pinch contact point.
 - 2026-06-25: Created `align-pinch-tip-overlay` so the stretched membrane tip and pink pull guide use the live pinching hand position instead of a delayed virtual tip.
 - 2026-06-25: Simplified the `align-pinch-tip-overlay` HUD: only the stretch value remains in the upper-left overlay, and the no-hand state now shows a larger "手をかざしてみよう" prompt.
+- 2026-06-25: Created `stretch-tuning-sliders` to expose three realtime controls for the elastic overlay: stretch length, membrane tension, and membrane width.
