@@ -43,6 +43,7 @@ const handConnections = [
 ];
 const handMaskStyle = {
   fill: "#19e6ff",
+  solidFill: "#006fff",
   edge: "#dfffea",
   baseAlpha: 0.32,
   targetAlpha: 0.4,
@@ -53,7 +54,7 @@ const skeletonJointIndices = [0, 4, 8, 12, 16, 20];
 
 const appState = {
   hands: [],
-  maskEnabled: true,
+  solidPaintEnabled: false,
   sourceReady: false,
   visualDrag: { x: 0, y: 0 },
   tuning: {
@@ -543,7 +544,7 @@ function describeHand(landmarks, handedness, index) {
   };
 }
 
-function drawEstimatedHandFill(hand, alpha, blur = 0) {
+function drawEstimatedHandFill(hand, alpha, blur = 0, fill = handMaskStyle.fill) {
   const expandedHull = expandPolygon(
     hand.hull,
     hand.bounds.center,
@@ -556,8 +557,8 @@ function drawEstimatedHandFill(hand, alpha, blur = 0) {
   overlay.save();
   overlay.globalAlpha = alpha;
   void blur;
-  overlay.fillStyle = handMaskStyle.fill;
-  overlay.strokeStyle = handMaskStyle.fill;
+  overlay.fillStyle = fill;
+  overlay.strokeStyle = fill;
   overlay.lineCap = "round";
   overlay.lineJoin = "round";
 
@@ -634,7 +635,7 @@ function traceElasticPatch(base, tip, endWidth, tension) {
   overlay.closePath();
 }
 
-function drawElasticMaskPull(hand, grip = appState.grip) {
+function drawElasticMaskPull(hand, grip = appState.grip, solid = false) {
   if (!grip.active || hand.key !== grip.targetKey) return;
 
   const contact = getGripAnchorOnHand(hand, grip);
@@ -649,16 +650,22 @@ function drawElasticMaskPull(hand, grip = appState.grip) {
   const pullRatio = clamp(pullLength / Math.max(80, hand.palmScale * 1.25), 0, 1);
   const baseWidth = clamp(distance(base.left, base.right) * 0.55 * widthGain, 16, 64);
   const tipWidth = clamp(baseWidth * (0.66 - tension * 0.08 - pullRatio * (0.1 + tension * 0.08)), 8, 38);
-  const gradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
-  gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
-  gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
-  gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
-
   overlay.save();
-  overlay.fillStyle = gradient;
+  if (solid) {
+    overlay.globalAlpha = 1;
+    overlay.fillStyle = handMaskStyle.solidFill;
+  } else {
+    const gradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
+    gradient.addColorStop(0, "rgba(25, 230, 255, 0.72)");
+    gradient.addColorStop(0.55, "rgba(25, 230, 255, 0.5)");
+    gradient.addColorStop(1, "rgba(25, 230, 255, 0.2)");
+    overlay.fillStyle = gradient;
+  }
   traceElasticPatch(base, tip, tipWidth, tension);
   overlay.fill();
   overlay.restore();
+
+  if (solid) return;
 
   overlay.save();
   overlay.lineCap = "round";
@@ -678,10 +685,14 @@ function drawElasticMaskPull(hand, grip = appState.grip) {
 }
 
 function drawHandMask(hand, emphasized) {
-  if (!appState.maskEnabled) return;
+  const solid = appState.solidPaintEnabled;
   const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
   for (const grip of activeGrips) {
-    drawElasticMaskPull(hand, grip);
+    drawElasticMaskPull(hand, grip, solid);
+  }
+  if (solid) {
+    drawEstimatedHandFill(hand, 1, 0, handMaskStyle.solidFill);
+    return;
   }
   drawEstimatedHandFill(hand, emphasized ? handMaskStyle.targetAlpha : handMaskStyle.baseAlpha, 0);
 
@@ -895,15 +906,17 @@ function drawOverlay() {
     drawHandMask(hand, targetKeys.has(hand.key));
   }
 
-  for (const hand of appState.hands) {
-    const isPuller = pullerKeys.has(hand.key);
-    const isTarget = targetKeys.has(hand.key);
-    const color = isPuller ? "#ff8fbd" : isTarget ? "#9de9ff" : "rgba(230, 255, 240, 0.68)";
-    drawHand(hand, color, isTarget);
-  }
+  if (!appState.solidPaintEnabled) {
+    for (const hand of appState.hands) {
+      const isPuller = pullerKeys.has(hand.key);
+      const isTarget = targetKeys.has(hand.key);
+      const color = isPuller ? "#ff8fbd" : isTarget ? "#9de9ff" : "rgba(230, 255, 240, 0.68)";
+      drawHand(hand, color, isTarget);
+    }
 
-  for (const grip of activeGrips) {
-    drawGripGuide(grip);
+    for (const grip of activeGrips) {
+      drawGripGuide(grip);
+    }
   }
 }
 
@@ -1007,9 +1020,9 @@ function bindTuningSlider(input, output, key) {
 }
 
 maskButton.addEventListener("click", () => {
-  appState.maskEnabled = !appState.maskEnabled;
-  maskButton.classList.toggle("is-active", appState.maskEnabled);
-  maskButton.textContent = appState.maskEnabled ? "塗り ON" : "塗り OFF";
+  appState.solidPaintEnabled = !appState.solidPaintEnabled;
+  maskButton.classList.toggle("is-active", appState.solidPaintEnabled);
+  maskButton.textContent = appState.solidPaintEnabled ? "塗り ON" : "塗り OFF";
 });
 
 bindTuningSlider(stretchGainInput, stretchGainValue, "stretchGain");

@@ -24,7 +24,7 @@ Repository folder: `segmentation-illusion`
 
 画面右上のスライダーで、伸び、張り、太さを調整できます。現在の伸び量はスライダー群の下に `STRETCH` として表示されます。
 
-手の骨格は常に表示されます。画面右上の「塗り ON」で、手領域のセグメンテーション風の色塗りを切り替えられます。
+`塗り OFF` は半透明の手領域塗りとランドマークを表示します。`塗り ON` は手と伸びる三角形を不透明な青で塗り、ランドマークは表示しません。
 
 ## Git / Codex 作業ルール
 
@@ -247,3 +247,4 @@ drawGripGuide();
 - 2026-06-25: Removed demo mode completely from `main`: the demo button, `?demo=1` path, generated demo canvas, and pointer-drag demo handlers are gone.
 - 2026-06-25: Simplified the guide copy: removed the intermediate "もう片方の手" prompt and now shows "手の甲をつまんで伸ばしてみよう" once any hand is visible.
 - 2026-06-25: Moved the `STRETCH` value into the tuning panel under the sliders and removed the separate left-side meter UI.
+- 2026-06-25: Changed the paint toggle behavior: `塗り OFF` keeps the previous translucent overlay with landmarks, while `塗り ON` renders opaque blue hand and stretch shapes without landmarks.
