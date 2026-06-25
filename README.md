@@ -51,3 +51,4 @@ Repository folder: `segmentation-illusion`
 - Git repository was initialized.
 - SAM / SlimSAM based hand-mask experiment was attempted on `sam-hand-mask`, but it was too heavy for the browser workflow and was removed from the current `main` working state.
 - Current `main` state is back to the original MediaPipe Hands + WebGL skin-pull interaction without segmentation model loading.
+- 2026-06-25: Created the first `main` baseline commit so VS Code can show real branches. Recreated `sam-hand-mask` as a parked branch from `main`; future experiments should be committed on their branch before switching back to `main`.
