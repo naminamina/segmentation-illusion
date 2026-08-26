@@ -6,6 +6,7 @@ const overlay = overlayCanvas.getContext("2d");
 const message = document.querySelector("#message");
 const stateDot = document.querySelector("#stateDot");
 const maskButton = document.querySelector("#maskButton");
+const backsideButton = document.querySelector("#backsideButton");
 const mouthModeButton = document.querySelector("#mouthModeButton");
 const stretchValue = document.querySelector("#stretchValue");
 const stretchGainInput = document.querySelector("#stretchGain");
@@ -59,6 +60,7 @@ const appState = {
   faceTargets: [],
   targetMode: "body",
   solidPaintEnabled: false,
+  backsideEnabled: true,
   sourceReady: false,
   visualDrag: { x: 0, y: 0 },
   tuning: {
@@ -969,6 +971,118 @@ function traceElasticPatch(base, tip, endWidth, tension) {
   overlay.closePath();
 }
 
+function getBacksidePalette(target) {
+  if (target.type === "mouth") {
+    return { accent: "255, 143, 189", edge: "255, 206, 225" };
+  }
+  if (target.type === "elbow") {
+    return { accent: "186, 255, 215", edge: "225, 255, 239" };
+  }
+  return { accent: "25, 230, 255", edge: "207, 252, 255" };
+}
+
+function traceBacksideOpening(base, tip, baseWidth, pullRatio) {
+  const vector = getVector(base.contact, tip);
+  const center = {
+    x: base.contact.x + vector.unit.x * clamp(baseWidth * 0.08, 2, 6),
+    y: base.contact.y + vector.unit.y * clamp(baseWidth * 0.08, 2, 6),
+  };
+  const angle = Math.atan2(vector.normal.y, vector.normal.x);
+  const depth = clamp(baseWidth * (0.18 + pullRatio * 0.18), 7, 24);
+  overlay.beginPath();
+  overlay.ellipse(center.x, center.y, baseWidth * 1.04, depth, angle, 0, Math.PI * 2);
+}
+
+function drawScreenBackPull(target, base, tip, tipWidth, baseWidth, tension, pullRatio) {
+  const palette = getBacksidePalette(target);
+  const vector = getVector(base.contact, tip);
+  const { width, height } = getStageSize();
+
+  overlay.save();
+  overlay.shadowBlur = 24;
+  overlay.shadowColor = "rgba(0, 0, 0, 0.9)";
+  overlay.fillStyle = "rgba(0, 3, 5, 0.94)";
+  traceBacksideOpening(base, tip, baseWidth, pullRatio);
+  overlay.fill();
+  overlay.restore();
+
+  overlay.save();
+  overlay.shadowBlur = 28;
+  overlay.shadowOffsetX = -vector.unit.x * 8;
+  overlay.shadowOffsetY = -vector.unit.y * 8;
+  overlay.shadowColor = "rgba(0, 0, 0, 0.88)";
+  overlay.fillStyle = "rgba(1, 5, 7, 0.96)";
+  traceElasticPatch(base, tip, tipWidth, tension);
+  overlay.fill();
+  overlay.restore();
+
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    overlay.save();
+    traceElasticPatch(base, tip, tipWidth, tension);
+    overlay.clip();
+    overlay.globalAlpha = 0.58;
+    overlay.filter = "brightness(0.3) contrast(1.45) saturate(0.7) hue-rotate(155deg)";
+    overlay.translate(width, 0);
+    overlay.scale(-1, 1);
+    overlay.drawImage(video, 0, 0, width, height);
+    overlay.restore();
+  }
+
+  overlay.save();
+  const depthGradient = overlay.createLinearGradient(base.contact.x, base.contact.y, tip.x, tip.y);
+  depthGradient.addColorStop(0, "rgba(0, 2, 4, 0.92)");
+  depthGradient.addColorStop(0.28, `rgba(${palette.accent}, 0.12)`);
+  depthGradient.addColorStop(0.72, "rgba(5, 13, 17, 0.34)");
+  depthGradient.addColorStop(1, `rgba(${palette.accent}, 0.34)`);
+  overlay.fillStyle = depthGradient;
+  traceElasticPatch(base, tip, tipWidth, tension);
+  overlay.fill();
+  overlay.restore();
+
+  overlay.save();
+  traceElasticPatch(base, tip, tipWidth, tension);
+  overlay.clip();
+  overlay.lineCap = "round";
+  for (let index = 1; index <= 7; index += 1) {
+    const amount = index / 8;
+    const center = {
+      x: base.contact.x + vector.x * amount,
+      y: base.contact.y + vector.y * amount,
+    };
+    const halfWidth = mix(baseWidth * 0.92, tipWidth * 0.9, amount);
+    overlay.beginPath();
+    overlay.moveTo(center.x + vector.normal.x * halfWidth, center.y + vector.normal.y * halfWidth);
+    overlay.lineTo(center.x - vector.normal.x * halfWidth, center.y - vector.normal.y * halfWidth);
+    overlay.strokeStyle = `rgba(${palette.edge}, ${0.04 + amount * 0.08})`;
+    overlay.lineWidth = index % 2 === 0 ? 1.4 : 0.8;
+    overlay.stroke();
+  }
+  overlay.restore();
+
+  overlay.save();
+  overlay.lineJoin = "round";
+  overlay.strokeStyle = `rgba(${palette.edge}, 0.68)`;
+  overlay.lineWidth = clamp(baseWidth * 0.07, 1.5, 4);
+  overlay.shadowBlur = 12;
+  overlay.shadowColor = `rgba(${palette.accent}, 0.42)`;
+  traceElasticPatch(base, tip, tipWidth, tension);
+  overlay.stroke();
+  overlay.restore();
+
+  overlay.save();
+  traceBacksideOpening(base, tip, baseWidth, pullRatio);
+  overlay.strokeStyle = "rgba(0, 0, 0, 0.92)";
+  overlay.lineWidth = clamp(baseWidth * 0.24, 5, 13);
+  overlay.stroke();
+  traceBacksideOpening(base, tip, baseWidth, pullRatio);
+  overlay.strokeStyle = `rgba(${palette.edge}, 0.72)`;
+  overlay.lineWidth = clamp(baseWidth * 0.07, 1.5, 4);
+  overlay.shadowBlur = 14;
+  overlay.shadowColor = `rgba(${palette.accent}, 0.5)`;
+  overlay.stroke();
+  overlay.restore();
+}
+
 function drawElasticMaskPull(target, grip = appState.grip, solid = false) {
   if (!grip.active || target.key !== grip.targetKey) return;
 
@@ -984,6 +1098,12 @@ function drawElasticMaskPull(target, grip = appState.grip, solid = false) {
   const pullRatio = clamp(pullLength / Math.max(80, target.palmScale * 1.25), 0, 1);
   const baseWidth = clamp(distance(base.left, base.right) * 0.55 * widthGain, 16, 64);
   const tipWidth = clamp(baseWidth * (0.66 - tension * 0.08 - pullRatio * (0.1 + tension * 0.08)), 8, 38);
+
+  if (appState.backsideEnabled) {
+    drawScreenBackPull(target, base, tip, tipWidth, baseWidth, tension, pullRatio);
+    return;
+  }
+
   overlay.save();
   if (solid) {
     overlay.globalAlpha = 1;
@@ -1021,12 +1141,12 @@ function drawElasticMaskPull(target, grip = appState.grip, solid = false) {
 function drawSurfaceMask(target, emphasized) {
   const solid = appState.solidPaintEnabled;
   const activeGrips = appState.grips.length ? appState.grips : [appState.grip];
-  for (const grip of activeGrips) {
-    drawElasticMaskPull(target, grip, solid);
-  }
   if (solid) {
     if (target.type === "hand") drawEstimatedHandFill(target, 1, 0, handMaskStyle.solidFill);
     else drawEstimatedSurfaceFill(target, true);
+    for (const grip of activeGrips) {
+      drawElasticMaskPull(target, grip, true);
+    }
     return;
   }
   drawEstimatedSurfaceFill(target, emphasized);
@@ -1044,6 +1164,10 @@ function drawSurfaceMask(target, emphasized) {
   overlay.closePath();
   overlay.stroke();
   overlay.restore();
+
+  for (const grip of activeGrips) {
+    drawElasticMaskPull(target, grip, false);
+  }
 }
 
 function updateMaskFromHand(hand, grip = appState.grip) {
@@ -1457,6 +1581,12 @@ maskButton.addEventListener("click", () => {
   appState.solidPaintEnabled = !appState.solidPaintEnabled;
   maskButton.classList.toggle("is-active", appState.solidPaintEnabled);
   maskButton.textContent = appState.solidPaintEnabled ? "塗り ON" : "塗り OFF";
+});
+
+backsideButton.addEventListener("click", () => {
+  appState.backsideEnabled = !appState.backsideEnabled;
+  backsideButton.classList.toggle("is-active", appState.backsideEnabled);
+  backsideButton.textContent = appState.backsideEnabled ? "裏面 ON" : "裏面 OFF";
 });
 
 mouthModeButton.addEventListener("click", () => {
